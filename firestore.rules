@@ -39,7 +39,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'chrisfbailey.CB@gmail.com' ||
+        (request.auth.token.email is string && request.auth.token.email.lower() == 'chrisfbailey.cb@gmail.com') ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -148,7 +148,7 @@ service cloud.firestore {
         data.uid == userId &&
         data.uid == request.auth.uid &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
-        data.email == request.auth.token.email &&
+        request.auth.token.email is string && data.email.lower() == request.auth.token.email.lower() &&
         data.tier is string && data.tier.size() <= 16 && data.tier in ['starter', 'pro', 'max'] &&
         data.billingCycle is string && data.billingCycle.size() <= 16 && data.billingCycle in ['free', 'monthly', 'annual'] &&
         data.subscriptionStatus is string && data.subscriptionStatus.size() <= 24 &&

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -10,9 +10,9 @@ import {
   deleteDoc,
   deleteField,
   doc,
-  getDoc,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -305,55 +305,75 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       });
   }, []);
 
+  const bootstrapPromisesRef = useRef<Map<string, Promise<void>>>(new Map());
+
   const ensureUserBootstrap = useCallback(async (firebaseUser: User) => {
     const uid = firebaseUser.uid;
-    const userPath = `users/${uid}`;
-    const privatePath = `users/${uid}/private/account`;
-
-    try {
-      const userSnap = await getDoc(doc(db, 'users', uid));
-      if (!userSnap.exists()) {
-        const payload: Record<string, unknown> = {
-          uid,
-          displayName: truncateString(
-            firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Coach Member',
-            80,
-            'Coach Member'
-          ),
-          selectedPersona: 'core',
-          intensityLevel: 2,
-          dailyTargetSessions: 4,
-          onboardingCompleted: true,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        };
-        if (firebaseUser.photoURL) {
-          payload.photoURL = firebaseUser.photoURL.slice(0, 500);
-        }
-        await setDoc(doc(db, 'users', uid), payload);
-      }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, userPath);
+    const existingPromise = bootstrapPromisesRef.current.get(uid);
+    if (existingPromise) {
+      return existingPromise;
     }
 
-    try {
-      const privSnap = await getDoc(doc(db, 'users', uid, 'private', 'account'));
-      if (!privSnap.exists() && firebaseUser.email) {
-        await setDoc(doc(db, 'users', uid, 'private', 'account'), {
-          uid,
-          email: firebaseUser.email.slice(0, 254),
-          tier: 'starter',
-          billingCycle: 'free',
-          subscriptionStatus: 'active',
-          priceCents: 0,
-          annualSavingsCents: 0,
-          stripeMode: 'sandbox_preview',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+    const userPath = `users/${uid}`;
+    const userRef = doc(db, 'users', uid);
+    const privRef = doc(db, 'users', uid, 'private', 'account');
+
+    const run = (async () => {
+      try {
+        await runTransaction(db, async (tx) => {
+          const [userSnap, privSnap] = await Promise.all([
+            tx.get(userRef),
+            tx.get(privRef),
+          ]);
+
+          if (!userSnap.exists()) {
+            const payload: Record<string, unknown> = {
+              uid,
+              displayName: truncateString(
+                firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Coach Member',
+                80,
+                'Coach Member'
+              ),
+              selectedPersona: 'core',
+              intensityLevel: 2,
+              dailyTargetSessions: 4,
+              onboardingCompleted: true,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            };
+            if (firebaseUser.photoURL) {
+              payload.photoURL = firebaseUser.photoURL.slice(0, 500);
+            }
+            tx.set(userRef, payload);
+          }
+
+          if (!privSnap.exists() && firebaseUser.email) {
+            tx.set(privRef, {
+              uid,
+              email: firebaseUser.email.slice(0, 254),
+              tier: 'starter',
+              billingCycle: 'free',
+              subscriptionStatus: 'active',
+              priceCents: 0,
+              annualSavingsCents: 0,
+              stripeMode: 'sandbox_preview',
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
         });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, userPath);
       }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, privatePath);
+    })();
+
+    bootstrapPromisesRef.current.set(uid, run);
+    try {
+      await run;
+    } finally {
+      if (bootstrapPromisesRef.current.get(uid) === run) {
+        bootstrapPromisesRef.current.delete(uid);
+      }
     }
   }, []);
 
@@ -364,6 +384,9 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         setDataLoading(true);
         try {
           await ensureUserBootstrap(currentUser);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Failed to initialize account';
+          setAuthError(msg);
         } finally {
           setAuthReady(true);
           setDataLoading(false);
