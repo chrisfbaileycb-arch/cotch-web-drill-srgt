@@ -1,70 +1,203 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  CoachAvatar,
+  CoachWaveformMeter,
+  getCoachVisualIdentity,
+} from '@/components/ui/CoachAvatar';
+import {
+  ArrowRight,
+  BellRing,
+  Calendar,
+  Check,
+  Mic,
+  Smartphone,
+  Volume2,
+  VolumeX,
+  Wrench,
+} from 'lucide-react';
 
-const FLOATING_WORDS = [
-  { text: '⚡ Execute.', color: 'text-red-400', delay: '0s', x: '8%', y: '20%' },
-  { text: '🏆 Win.', color: 'text-amber-400', delay: '0.8s', x: '85%', y: '15%' },
-  { text: '🚀 Ship.', color: 'text-purple-400', delay: '1.6s', x: '90%', y: '70%' },
-  { text: '🌿 Flow.', color: 'text-green-400', delay: '2.4s', x: '5%', y: '75%' },
+interface HeroCoachPreview {
+  id: string;
+  name: string;
+  role: string;
+  tierBadge: string;
+  color: string;
+  shadowColor: string;
+  intensity: number;
+  specialty?: string;
+  briefing: string;
+  activeBlockTitle: string;
+  activeBlockTime: string;
+  driftWarning: string;
+  speechRate: number;
+}
+
+const HERO_COACH_PREVIEWS: HeroCoachPreview[] = [
+  {
+    id: 'core',
+    name: 'Coach Core',
+    role: 'Championship Accountability Mentor',
+    tierBadge: '$0 Starter · Standard',
+    color: '#F59E0B',
+    shadowColor: '#78350f',
+    intensity: 3,
+    briefing:
+      'Good morning. Your 9:00 AM Deep Work block is locked in, and 4 of 6 daily targets are on pace. Let us assign a slot for Q4 Architecture before noon.',
+    activeBlockTitle: 'Deep Work: Core Product Sprint',
+    activeBlockTime: '09:00 AM · 90m Block',
+    driftWarning: '1 active goal needs a calendar slot today',
+    speechRate: 1.02,
+  },
+  {
+    id: 'drill',
+    name: 'Drill Sergeant',
+    role: 'Tactical Execution Commander',
+    tierBadge: '$5 Pro · Standard',
+    color: '#EF4444',
+    shadowColor: '#7f1d1d',
+    intensity: 5,
+    briefing:
+      'Eyes up. Clock is running. Zero snoozes permitted on your 9:00 AM block. Ship the deliverable or clear the distraction now.',
+    activeBlockTitle: 'Zero-Drift Execution Sprint',
+    activeBlockTime: '09:00 AM · Locked',
+    driftWarning: 'Snooze guardrail armed · Level 5 Pocket Alarm',
+    speechRate: 1.14,
+  },
+  {
+    id: 'builder',
+    name: 'Builder',
+    role: 'Systems & Deep-Work Architect',
+    tierBadge: '$5 Pro · Standard',
+    color: '#8B5CF6',
+    shadowColor: '#3b0764',
+    intensity: 4,
+    briefing:
+      'Every calendar block is a production commit. Cut 30% of the non-essential scope on today’s sprint and merge the core milestone.',
+    activeBlockTitle: 'Systems Architecture & Ship Block',
+    activeBlockTime: '10:30 AM · 90m Maker Block',
+    driftWarning: 'Maker-time protected · 0 context switches',
+    speechRate: 1.08,
+  },
+  {
+    id: 'zen',
+    name: 'Zen Guide',
+    role: 'Mindful Clarity & Focus Specialist',
+    tierBadge: '$5 Pro · Standard',
+    color: '#10B981',
+    shadowColor: '#064e3b',
+    intensity: 2,
+    briefing:
+      'Breathe in. Release the noise of ten competing tabs and give your undivided presence to one meaningful block this morning.',
+    activeBlockTitle: 'Single-Task Deep Focus Session',
+    activeBlockTime: '11:00 AM · 60m Flow',
+    driftWarning: 'Evening recovery cutoff protected at 8:00 PM',
+    speechRate: 0.92,
+  },
+  {
+    id: 'custom_slot_1',
+    name: 'Iron Rep Coach',
+    role: 'Custom Agent Slot #1 · Workout & Fitness',
+    tierBadge: '$10 Max · Custom Built',
+    color: '#06B6D4',
+    shadowColor: '#164e63',
+    intensity: 4,
+    specialty: 'Workout & Fitness',
+    briefing:
+      'Custom Protocol Active: The bar is loaded and your 5:00 PM conditioning block is non-negotiable. Log warm-up sets and compound lifts to clear today’s check-in.',
+    activeBlockTitle: 'Strength & Conditioning Protocol',
+    activeBlockTime: '05:00 PM · 60m Training',
+    driftWarning: '4/4 weekly training blocks scheduled on grid',
+    speechRate: 1.06,
+  },
 ];
 
 export default function HeroSection() {
   const navigate = useNavigate();
+  const [selectedCoachId, setSelectedCoachId] = useState<string>('core');
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [pocketBuzzed, setPocketBuzzed] = useState(false);
+
+  const activeCoach =
+    HERO_COACH_PREVIEWS.find((c) => c.id === selectedCoachId) || HERO_COACH_PREVIEWS[0];
+  const identity = getCoachVisualIdentity(
+    activeCoach.id,
+    activeCoach.color,
+    activeCoach.specialty,
+    1
+  );
+
+  const handleToggleSpeech = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (isSpeaking) {
+      window.speechSynthesis.cancel();
+      setIsSpeaking(false);
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(activeCoach.briefing);
+      utterance.rate = activeCoach.speechRate;
+      utterance.onend = () => setIsSpeaking(false);
+      utterance.onerror = () => setIsSpeaking(false);
+      setIsSpeaking(true);
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      setIsSpeaking(false);
+    }
+  };
+
+  const handleSimulatePocketBuzz = () => {
+    setPocketBuzzed(true);
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate([240, 90, 240]);
+      } catch {
+        // Ignore if unsupported
+      }
+    }
+    window.setTimeout(() => setPocketBuzzed(false), 1400);
+  };
 
   return (
-    <section className="relative min-h-screen flex items-center justify-center overflow-hidden noise-bg pt-24 pb-16">
-      {/* Animated gradient background */}
+    <section className="relative min-h-screen flex items-center justify-center overflow-hidden noise-bg pt-28 pb-20">
+      {/* Dynamic Coach-Tinted Atmospheric Canvas */}
       <div
-        className="absolute inset-0 animate-gradient"
+        className="absolute inset-0 transition-all duration-500 pointer-events-none"
         style={{
-          background: 'linear-gradient(135deg, #0c0c14 0%, #1a0a2e 25%, #0c1a14 50%, #1a0c0a 75%, #0c0c14 100%)',
-          backgroundSize: '400% 400%',
+          background: `radial-gradient(65% 55% at 72% 45%, ${activeCoach.color}1c 0%, rgba(18, 14, 28, 0.85) 48%, #0c0c14 100%)`,
         }}
       />
 
-      {/* Grid pattern */}
+      {/* Architectural 60px Precision Grid */}
       <div
-        className="absolute inset-0 opacity-10"
+        className="absolute inset-0 opacity-[0.07] pointer-events-none"
         style={{
-          backgroundImage: 'linear-gradient(rgba(245,158,11,0.3) 1px, transparent 1px), linear-gradient(90deg, rgba(245,158,11,0.3) 1px, transparent 1px)',
+          backgroundImage: `linear-gradient(${activeCoach.color}66 1px, transparent 1px), linear-gradient(90deg, ${activeCoach.color}66 1px, transparent 1px)`,
           backgroundSize: '60px 60px',
         }}
       />
 
-      {/* Floating words */}
-      {FLOATING_WORDS.map((w) => (
-        <div
-          key={w.text}
-          className={`absolute animate-float hidden lg:block ${w.color} font-black text-xl select-none pointer-events-none`}
-          style={{ left: w.x, top: w.y, animationDelay: w.delay, fontFamily: 'Nunito, sans-serif' }}
-        >
-          {w.text}
-        </div>
-      ))}
-
-      {/* Decorative circles */}
-      <div className="absolute top-1/4 left-1/4 w-80 h-80 bg-amber-500/5 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-purple-500/5 rounded-full blur-3xl pointer-events-none" />
-
-      <div className="relative z-10 max-w-7xl mx-auto px-6 grid lg:grid-cols-2 gap-12 items-center">
-        {/* Left — copy */}
-        <div>
-          {/* Kicker */}
-          <p className="text-amber-300 text-sm font-bold mb-4 animate-slide-up" style={{ fontFamily: 'Nunito, sans-serif' }}>
-            Voice-First · 4 AI Coach Personas · Synced in Real Time
-          </p>
-
-          {/* Headline */}
-          <h1
-            className="text-5xl sm:text-6xl lg:text-7xl font-black leading-none mb-6 animate-slide-up delay-100"
-            style={{ fontFamily: 'Nunito, sans-serif' }}
-          >
-            <span className="text-white block">Your Goals</span>
-            <span className="text-white block">Need A</span>
+      <div className="relative z-10 max-w-7xl mx-auto px-6 grid lg:grid-cols-12 gap-12 items-center">
+        {/* Left Column — Editorial Value Proposition (7 cols) */}
+        <div className="lg:col-span-6 space-y-6">
+          <div className="inline-flex items-center gap-2.5 text-xs font-black uppercase tracking-[0.18em] text-amber-400">
             <span
-              className="block animate-gradient"
+              className="w-2 h-2 rounded-full animate-pulse"
+              style={{ backgroundColor: activeCoach.color }}
+            />
+            <span>4 Standard Coaches · 4 Custom-Built Agents · Pocket Push Loop</span>
+          </div>
+
+          <h1
+            className="text-5xl sm:text-6xl lg:text-7xl font-black leading-[0.96] tracking-tight text-white"
+            style={{ fontFamily: 'Nunito, sans-serif', textWrap: 'balance' }}
+          >
+            Your Goals Need A{' '}
+            <span
+              className="block mt-1"
               style={{
-                background: 'linear-gradient(90deg, #F59E0B, #EF4444, #8B5CF6, #10B981, #F59E0B)',
-                backgroundSize: '200% auto',
+                background: `linear-gradient(90deg, ${activeCoach.color}, #F59E0B, #EF4444, #10B981)`,
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 backgroundClip: 'text',
@@ -74,156 +207,266 @@ export default function HeroSection() {
             </span>
           </h1>
 
-          {/* Sub */}
-          <p className="text-lg text-gray-300 mb-8 max-w-lg leading-relaxed animate-slide-up delay-200" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>
-            HeyCoach gives you a personal AI accountability partner who knows your goals, owns your calendar, and never lets you drift — starting at $0, $5/mo Pro, or $10/mo Max ($100/yr saves $20).
+          <p
+            className="text-base sm:text-lg text-gray-300 max-w-xl leading-relaxed"
+            style={{ fontFamily: 'Space Grotesk, sans-serif' }}
+          >
+            HeyCoach pairs an AI accountability coach who owns your 7-day calendar with hands-free voice briefings and intensity-calibrated pocket notifications. Start free with Coach Core, unlock all 4 standard personas at $5/mo, or build 4 custom persona & accountability agents at $10/mo ($100/yr saves $20).
           </p>
 
-          {/* CTA row */}
-          <div className="flex flex-wrap items-center gap-4 mb-8 animate-slide-up delay-300">
+          {/* Primary & Secondary CTAs */}
+          <div className="flex flex-wrap items-center gap-4 pt-2">
             <button
               onClick={() => navigate('/app')}
-              className="chunky-btn bg-amber-400 text-amber-950 px-8 py-4 rounded-2xl text-lg whitespace-nowrap"
+              className="chunky-btn bg-amber-400 text-[#0c0c14] px-7 py-4 rounded-2xl text-base sm:text-lg font-black flex items-center gap-2.5 whitespace-nowrap"
               style={{ borderColor: '#92400e', boxShadow: '5px 5px 0 #92400e' }}
             >
-              Start Coaching Free 🏆
+              <span>Launch Coaching Workspace</span>
+              <ArrowRight className="w-5 h-5" />
             </button>
+
             <button
-              onClick={() => document.getElementById('cta')?.scrollIntoView({ behavior: 'smooth' })}
-              className="text-gray-300 hover:text-white font-bold flex items-center gap-2 transition-colors group whitespace-nowrap"
+              onClick={() => navigate('/app?tab=studio')}
+              className="px-6 py-4 rounded-2xl border-2 border-white/15 hover:border-amber-400/70 bg-white/[0.03] text-white font-black text-sm sm:text-base transition-all flex items-center gap-2 whitespace-nowrap"
               style={{ fontFamily: 'Nunito, sans-serif' }}
             >
-              <span className="w-10 h-10 rounded-full border-2 border-gray-600 group-hover:border-amber-400 flex items-center justify-center transition-colors">→</span>
-              View 3-Tier Plans
+              <Wrench className="w-4 h-4 text-amber-400" />
+              <span>Build Your Own Agent</span>
             </button>
           </div>
 
-          {/* Social proof pills */}
-          <div className="flex flex-wrap gap-3 animate-slide-up delay-400">
-            {[
-              { icon: '🎤', text: 'Voice Commands' },
-              { icon: '🎯', text: 'Goal Tracking' },
-              { icon: '📅', text: 'Smart Planner' },
-              { icon: '🤖', text: 'AI Briefings' },
-            ].map((pill) => (
-              <div
-                key={pill.text}
-                className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-full px-3 py-1.5 text-sm text-gray-300"
-              >
-                <span>{pill.icon}</span>
-                <span style={{ fontFamily: 'Nunito, sans-serif', fontWeight: 700 }}>{pill.text}</span>
-              </div>
-            ))}
+          {/* Architectural Capability Strip (Replaces generic emoji pills) */}
+          <div className="pt-4 border-t border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+            <div>
+              <div className="text-gray-500 font-semibold uppercase tracking-wider">Standard Roster</div>
+              <div className="text-white font-black text-sm mt-0.5">4 Core Personas ($5)</div>
+            </div>
+            <div>
+              <div className="text-gray-500 font-semibold uppercase tracking-wider">Agent Studio</div>
+              <div className="text-amber-400 font-black text-sm mt-0.5">+4 Custom Slots ($10)</div>
+            </div>
+            <div>
+              <div className="text-gray-500 font-semibold uppercase tracking-wider">Pocket Loop</div>
+              <div className="text-white font-black text-sm mt-0.5">Web Push + Haptics</div>
+            </div>
+            <div>
+              <div className="text-gray-500 font-semibold uppercase tracking-wider">Annual Discount</div>
+              <div className="text-emerald-400 font-black text-sm mt-0.5">$100/yr (Save $20)</div>
+            </div>
           </div>
         </div>
 
-        {/* Right — hero image */}
-        <div className="relative flex items-center justify-center animate-slide-up delay-200">
-          {/* Pulse rings */}
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <div className="w-72 h-72 rounded-full border-2 border-amber-500/20 animate-pulse" />
-            <div className="absolute w-80 h-80 rounded-full border border-amber-500/10 animate-pulse delay-300" />
-          </div>
-
+        {/* Right Column — Interactive Live Coach Command Console (6 cols) */}
+        <div className="lg:col-span-6">
           <div
-            className="relative rounded-3xl overflow-hidden border-4 border-amber-500/40 shadow-[0_0_60px_rgba(245,158,11,0.2)] bg-[#12121f] p-5 w-full max-w-xl"
-            style={{ transform: 'rotate(-1.5deg)' }}
+            className="relative rounded-3xl p-6 sm:p-7 transition-all duration-300"
+            style={{
+              background: identity.surfaceGradient,
+              border: `2px solid ${activeCoach.color}`,
+              boxShadow: `0 25px 70px -15px ${activeCoach.color}35, 8px 8px 0 ${activeCoach.shadowColor}`,
+            }}
           >
-            {/* Header in showcase */}
-            <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
+            {/* Console Header Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-white/10">
               <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-red-500 animate-pulse" />
-                <span className="text-xs font-black text-white tracking-wide uppercase" style={{ fontFamily: 'Nunito, sans-serif' }}>
-                  Live Coach Roster
+                <span
+                  className="w-2.5 h-2.5 rounded-full animate-pulse"
+                  style={{ backgroundColor: activeCoach.color }}
+                />
+                <span className="text-xs font-black tracking-wider uppercase text-white">
+                  Interactive Coach Console
+                </span>
+                <span className="text-xs text-gray-500">·</span>
+                <span
+                  className="text-[11px] font-bold uppercase tracking-widest tabular-nums"
+                  style={{ color: activeCoach.color }}
+                >
+                  {identity.callsign}
                 </span>
               </div>
-              <span className="text-[11px] font-700 bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full" style={{ fontFamily: 'Nunito, sans-serif' }}>
-                4 AI Personas
+              <span
+                className="text-[11px] font-black px-2.5 py-0.5 rounded-md border"
+                style={{
+                  background: `${activeCoach.color}18`,
+                  color: activeCoach.color,
+                  borderColor: `${activeCoach.color}45`,
+                }}
+              >
+                {activeCoach.tierBadge}
               </span>
             </div>
 
-            {/* 4 Personas Mini Grid */}
-            <div className="grid grid-cols-2 gap-3 mb-4">
-              <div className="bg-[#1a1426] border-2 border-red-500/40 rounded-2xl p-3.5 shadow-[3px_3px_0_#7f1d1d]">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-2xl">⚡</span>
-                  <span className="text-[10px] font-black text-red-400 bg-red-500/20 px-1.5 py-0.5 rounded">MAX</span>
-                </div>
-                <div className="text-sm font-black text-white" style={{ fontFamily: 'Nunito, sans-serif' }}>Drill Sergeant</div>
-                <div className="text-[11px] text-red-300/80 italic line-clamp-1">"No excuses. Results only."</div>
+            {/* Coach Switcher Tabs inside Hero Console */}
+            <div className="mb-5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">
+                Select a Coach to Inspect Voice, Aesthetic & Protocol:
               </div>
-
-              <div className="bg-[#1f1a14] border-2 border-amber-500/40 rounded-2xl p-3.5 shadow-[3px_3px_0_#78350f]">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-2xl">🏆</span>
-                  <span className="text-[10px] font-black text-amber-400 bg-amber-500/20 px-1.5 py-0.5 rounded">HERO</span>
-                </div>
-                <div className="text-sm font-black text-white" style={{ fontFamily: 'Nunito, sans-serif' }}>Coach Core</div>
-                <div className="text-[11px] text-amber-300/80 italic line-clamp-1">"Stay ahead of the clock."</div>
-              </div>
-
-              <div className="bg-[#181428] border-2 border-purple-500/40 rounded-2xl p-3.5 shadow-[3px_3px_0_#3b0764]">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-2xl">🚀</span>
-                  <span className="text-[10px] font-black text-purple-400 bg-purple-500/20 px-1.5 py-0.5 rounded">DEV</span>
-                </div>
-                <div className="text-sm font-black text-white" style={{ fontFamily: 'Nunito, sans-serif' }}>Builder</div>
-                <div className="text-[11px] text-purple-300/80 italic line-clamp-1">"Ship progress every block."</div>
-              </div>
-
-              <div className="bg-[#121f1a] border-2 border-emerald-500/40 rounded-2xl p-3.5 shadow-[3px_3px_0_#064e3b]">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-2xl">🌿</span>
-                  <span className="text-[10px] font-black text-emerald-400 bg-emerald-500/20 px-1.5 py-0.5 rounded">ZEN</span>
-                </div>
-                <div className="text-sm font-black text-white" style={{ fontFamily: 'Nunito, sans-serif' }}>Zen Guide</div>
-                <div className="text-[11px] text-emerald-300/80 italic line-clamp-1">"Clarity over noise."</div>
-              </div>
-            </div>
-
-            {/* Simulated Live Audio Dispatch */}
-            <div className="bg-[#0e0e18] border border-amber-500/30 rounded-xl p-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-500 flex items-center justify-center text-sm">
-                  🎤
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold text-amber-400 uppercase tracking-wide">Voice Dispatch Active</div>
-                  <div className="text-xs text-gray-300">"Your 2:00 PM sprint is locked in."</div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1">
-                <span className="w-1 h-3 bg-amber-400 rounded-full animate-bounce" />
-                <span className="w-1 h-5 bg-amber-400 rounded-full animate-bounce delay-100" />
-                <span className="w-1 h-2 bg-amber-400 rounded-full animate-bounce delay-200" />
-                <span className="w-1 h-4 bg-amber-400 rounded-full animate-bounce delay-300" />
+              <div className="grid grid-cols-5 gap-1.5">
+                {HERO_COACH_PREVIEWS.map((c) => {
+                  const selected = c.id === activeCoach.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        if (isSpeaking && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                          window.speechSynthesis.cancel();
+                          setIsSpeaking(false);
+                        }
+                        setSelectedCoachId(c.id);
+                      }}
+                      className={`p-2 rounded-xl border text-left transition-all flex flex-col items-center sm:items-start gap-1.5 ${
+                        selected ? 'bg-white/10' : 'bg-[#0c0c14]/60 hover:bg-white/5'
+                      }`}
+                      style={{
+                        borderColor: selected ? c.color : 'rgba(255,255,255,0.1)',
+                      }}
+                    >
+                      <CoachAvatar
+                        personaId={c.id}
+                        specialty={c.specialty}
+                        accentColor={c.color}
+                        size="sm"
+                        active={selected}
+                      />
+                      <div className="w-full truncate text-[11px] font-black text-white text-center sm:text-left">
+                        {c.name.split(' ')[0]}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          </div>
 
-          {/* Floating stat cards */}
-          <div
-            className="absolute -top-4 -right-4 bg-[#1c1c2e] border-2 border-amber-500 rounded-2xl px-4 py-2 animate-float shadow-[4px_4px_0_#92400e]"
-          >
-            <div className="text-xs text-gray-400 font-600" style={{ fontFamily: 'Nunito, sans-serif' }}>Today's Progress</div>
-            <div className="text-xl font-black text-amber-400" style={{ fontFamily: 'Nunito, sans-serif' }}>4/6 ✓</div>
-          </div>
+            {/* Active Coach Portrait Dossier Row */}
+            <div className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-[#0c0c14]/75 border border-white/10 mb-4">
+              <div className="flex items-center gap-4 min-w-0">
+                <CoachAvatar
+                  personaId={activeCoach.id}
+                  specialty={activeCoach.specialty}
+                  accentColor={activeCoach.color}
+                  size="xl"
+                  active
+                  speaking={isSpeaking}
+                />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold uppercase tracking-wider" style={{ color: activeCoach.color }}>
+                    {activeCoach.role}
+                  </div>
+                  <h2
+                    className="text-2xl sm:text-3xl font-black text-white truncate"
+                    style={{ fontFamily: 'Nunito, sans-serif' }}
+                  >
+                    {activeCoach.name}
+                  </h2>
+                  <div className="flex items-center gap-3 mt-1 text-xs text-gray-400 tabular-nums">
+                    <span>Level {activeCoach.intensity} Intensity</span>
+                    <span>·</span>
+                    <span>{identity.cadenceLabel.split('·')[0]}</span>
+                  </div>
+                </div>
+              </div>
 
-          <div
-            className="absolute -bottom-4 -left-4 bg-[#1c1c2e] border-2 border-green-500 rounded-2xl px-4 py-2 animate-float shadow-[4px_4px_0_#065f46]"
-            style={{ animationDelay: '1.2s' }}
-          >
-            <div className="text-xs text-gray-400 font-600" style={{ fontFamily: 'Nunito, sans-serif' }}>Active Goals</div>
-            <div className="text-xl font-black text-green-400" style={{ fontFamily: 'Nunito, sans-serif' }}>7 🎯</div>
-          </div>
-        </div>
-      </div>
+              <button
+                type="button"
+                onClick={handleToggleSpeech}
+                className="px-3.5 py-2.5 rounded-xl font-black text-xs transition-all hover:brightness-110 flex items-center gap-1.5 shrink-0"
+                style={{
+                  background: isSpeaking ? '#ffffff' : activeCoach.color,
+                  color: '#0c0c14',
+                }}
+              >
+                {isSpeaking ? (
+                  <>
+                    <VolumeX className="w-4 h-4" />
+                    <span>Stop</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="w-4 h-4" />
+                    <span>Hear Coach</span>
+                  </>
+                )}
+              </button>
+            </div>
 
-      {/* Scroll indicator */}
-      <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 animate-bounce">
-        <span className="text-xs text-gray-500 font-600" style={{ fontFamily: 'Nunito, sans-serif' }}>Scroll to explore</span>
-        <div className="w-6 h-10 rounded-full border-2 border-gray-600 flex items-start justify-center p-1">
-          <div className="w-1.5 h-3 bg-amber-400 rounded-full animate-bounce" />
+            {/* Live Spoken Briefing Box */}
+            <div
+              className="rounded-2xl p-4 mb-4 border-l-4"
+              style={{
+                background: 'rgba(12, 12, 20, 0.85)',
+                borderLeftColor: activeCoach.color,
+                borderTop: '1px solid rgba(255,255,255,0.08)',
+                borderRight: '1px solid rgba(255,255,255,0.08)',
+                borderBottom: '1px solid rgba(255,255,255,0.08)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span
+                  className="text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5"
+                  style={{ color: activeCoach.color }}
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>Live Morning Dispatch</span>
+                </span>
+                <CoachWaveformMeter color={activeCoach.color} active={isSpeaking} bars={14} />
+              </div>
+              <p className="text-sm text-gray-100 leading-relaxed font-medium">
+                “{activeCoach.briefing}”
+              </p>
+            </div>
+
+            {/* Linked Calendar Block + Pocket Buzz Action Bar */}
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div className="rounded-xl bg-[#0c0c14]/80 border border-white/10 p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] text-gray-400 font-semibold">
+                    <Calendar className="w-3.5 h-3.5" style={{ color: activeCoach.color }} />
+                    <span>{activeCoach.activeBlockTime}</span>
+                  </div>
+                  <div className="text-xs font-black text-white truncate mt-0.5">
+                    {activeCoach.activeBlockTitle}
+                  </div>
+                </div>
+                <span
+                  className="px-2 py-1 rounded-md text-[11px] font-black shrink-0 flex items-center gap-1"
+                  style={{
+                    background: `${activeCoach.color}20`,
+                    color: activeCoach.color,
+                  }}
+                >
+                  <Check className="w-3 h-3" />
+                  <span>Locked</span>
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSimulatePocketBuzz}
+                className={`rounded-xl border p-3.5 text-left transition-all flex items-center justify-between gap-3 ${
+                  pocketBuzzed ? 'scale-[1.02]' : 'hover:border-white/30'
+                }`}
+                style={{
+                  background: pocketBuzzed ? `${activeCoach.color}25` : 'rgba(12, 12, 20, 0.8)',
+                  borderColor: pocketBuzzed ? activeCoach.color : 'rgba(255,255,255,0.1)',
+                }}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold" style={{ color: activeCoach.color }}>
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>{pocketBuzzed ? 'Pocket Buzzing Now!' : 'Test Pocket Buzz Loop'}</span>
+                  </div>
+                  <div className="text-[11px] text-gray-300 font-mono truncate mt-0.5">
+                    {identity.vibrationPreview}
+                  </div>
+                </div>
+                <BellRing
+                  className={`w-4 h-4 shrink-0 ${pocketBuzzed ? 'animate-bounce' : ''}`}
+                  style={{ color: activeCoach.color }}
+                />
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </section>

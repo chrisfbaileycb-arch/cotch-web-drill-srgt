@@ -28,6 +28,8 @@ import {
   type MembershipTier,
 } from '@/lib/membership';
 import {
+  Bell,
+  BellRing,
   Bot,
   Calendar,
   Check,
@@ -41,11 +43,30 @@ import {
   Plus,
   Search,
   Send,
+  Smartphone,
   Target,
   Trash2,
   Volume2,
   Wrench,
 } from 'lucide-react';
+import {
+  dispatchPocketBuzzNotification,
+  enablePocketPushSubscription,
+  ensureServiceWorkerRegistered,
+  getNotificationPermissionState,
+  INTENSITY_VIBRATION_PATTERNS,
+  loadPocketBuzzPreferences,
+  savePocketBuzzPreferences,
+  syncScheduledSessionBuzzesWithSW,
+  type PocketBuzzPreferences,
+  type PocketBuzzReceipt,
+  type PushPermissionState,
+} from '@/lib/pushNotifications';
+import {
+  CoachAvatar,
+  CoachWaveformMeter,
+  getCoachVisualIdentity,
+} from '@/components/ui/CoachAvatar';
 
 type WorkspaceTab = 'today' | 'planner' | 'goals' | 'studio' | 'coach' | 'membership';
 
@@ -164,6 +185,18 @@ export default function DashboardPage() {
   const [seeding, setSeeding] = useState(false);
   const [billingCycleView, setBillingCycleView] = useState<'monthly' | 'annual'>('annual');
 
+  // Pocket Buzz & Web Push Notification Loop State
+  const [pocketPrefs, setPocketPrefs] = useState<PocketBuzzPreferences>(() =>
+    loadPocketBuzzPreferences()
+  );
+  const [pushPermission, setPushPermission] = useState<PushPermissionState>(() =>
+    getNotificationPermissionState()
+  );
+  const [swArmedCount, setSwArmedCount] = useState<number>(0);
+  const [buzzReceipts, setBuzzReceipts] = useState<PocketBuzzReceipt[]>([]);
+  const [sendingBuzz, setSendingBuzz] = useState(false);
+  const firedSessionBuzzesRef = useRef<Set<string>>(new Set());
+
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   useEffect(() => {
@@ -229,6 +262,16 @@ export default function DashboardPage() {
     [activePersonaId, customAgents]
   );
   const activeIntensity = profile?.intensityLevel ?? 2;
+  const activeCoachIdentity = useMemo(
+    () =>
+      getCoachVisualIdentity(
+        activePersonaId,
+        activePersona.color,
+        activePersona.specialty,
+        customAgents.find((a) => a.agentId === activePersonaId)?.slotIndex
+      ),
+    [activePersonaId, activePersona.color, activePersona.specialty, customAgents]
+  );
 
   const todaySessions = useMemo(
     () => sessions.filter((s) => s.scheduledDate === todayStr),
@@ -367,6 +410,230 @@ export default function DashboardPage() {
     setCoachInput('');
     if (channel === 'voice' || speechEnabled) {
       speakText(rec.coachReply);
+    }
+    if (pocketPrefs.pushEnabled) {
+      const receipt = await dispatchPocketBuzzNotification(
+        {
+          userId: user?.uid || 'anonymous',
+          title: `${activePersona.name} · L${activeIntensity} Dispatch`,
+          body: rec.coachReply,
+          personaId: activePersonaId,
+          personaName: activePersona.name,
+          intensityLevel: activeIntensity,
+          kind: 'checkin_nudge',
+        },
+        pocketPrefs
+      );
+      setBuzzReceipts((prev) => [receipt, ...prev.slice(0, 5)]);
+    }
+  };
+
+  // Register Service Worker & listen for actionable notification clicks (Mark Done / Snooze)
+  useEffect(() => {
+    void ensureServiceWorkerRegistered();
+    setPushPermission(getNotificationPermissionState());
+
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+
+    const handleSWMessage = (event: MessageEvent) => {
+      const data = event.data as {
+        type?: string;
+        action?: string;
+        sessionId?: string | null;
+      };
+      if (!data || data.type !== 'NOTIFICATION_ACTION_CLICKED') return;
+
+      if (data.sessionId) {
+        const targetSession = sessions.find((s) => s.sessionId === data.sessionId);
+        if (targetSession) {
+          if (data.action === 'complete') {
+            void completeSession(targetSession);
+            setStatusBanner(`Completed "${targetSession.title}" directly from Pocket Buzz notification.`);
+          } else if (data.action === 'snooze') {
+            void snoozeSession(targetSession);
+            setStatusBanner(`Snoozed "${targetSession.title}" (+1h) from Pocket Buzz notification.`);
+          }
+        }
+      }
+    };
+
+    navigator.serviceWorker.addEventListener('message', handleSWMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSWMessage);
+    };
+  }, [sessions, completeSession, snoozeSession]);
+
+  // Sync today's scheduled sessions with Service Worker timers
+  useEffect(() => {
+    if (!user) return;
+    void syncScheduledSessionBuzzesWithSW({
+      enabled: pocketPrefs.pushEnabled && pocketPrefs.sessionStartAlerts,
+      userId: user.uid,
+      todayStr,
+      sessions: todaySessions.map((s) => ({
+        sessionId: s.sessionId,
+        title: s.title,
+        dateStr: s.scheduledDate,
+        startHour: s.startHour,
+        status: s.status,
+        goalId: s.goalId,
+      })),
+      personaId: activePersonaId,
+      personaName: activePersona.name,
+      intensityLevel: activeIntensity,
+    }).then((count) => setSwArmedCount(count));
+  }, [
+    user,
+    todayStr,
+    todaySessions,
+    pocketPrefs.pushEnabled,
+    pocketPrefs.sessionStartAlerts,
+    activePersonaId,
+    activePersona.name,
+    activeIntensity,
+  ]);
+
+  // Automatic current-hour session start pocket alert loop
+  useEffect(() => {
+    if (!user || !pocketPrefs.pushEnabled || !pocketPrefs.sessionStartAlerts) return;
+
+    const checkCurrentHourBlocks = async () => {
+      const currentHour = new Date().getHours();
+      for (const sess of todaySessions) {
+        if (
+          sess.status !== 'completed' &&
+          sess.startHour === currentHour &&
+          !firedSessionBuzzesRef.current.has(sess.sessionId)
+        ) {
+          firedSessionBuzzesRef.current.add(sess.sessionId);
+          const receipt = await dispatchPocketBuzzNotification(
+            {
+              userId: user.uid,
+              title: `${activePersona.name} · Block Active Now (${formatHour(sess.startHour)})`,
+              body: `"${sess.title}" is scheduled for this hour. Stay locked in or mark complete when done.`,
+              personaId: activePersonaId,
+              personaName: activePersona.name,
+              intensityLevel: activeIntensity,
+              sessionId: sess.sessionId,
+              goalId: sess.goalId || null,
+              kind: 'session_start',
+            },
+            pocketPrefs
+          );
+          setBuzzReceipts((prev) => [receipt, ...prev.slice(0, 5)]);
+        }
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void checkCurrentHourBlocks();
+    }, 60_000);
+
+    return () => window.clearInterval(intervalId);
+  }, [
+    user,
+    todaySessions,
+    pocketPrefs,
+    activePersona.name,
+    activePersonaId,
+    activeIntensity,
+  ]);
+
+  const handleEnablePocketPush = async () => {
+    if (!user) return;
+    setSendingBuzz(true);
+    try {
+      const res = await enablePocketPushSubscription({
+        userId: user.uid,
+        personaId: activePersonaId,
+        intensityLevel: activeIntensity,
+      });
+      setPushPermission(res.permission);
+      const updatedPrefs: PocketBuzzPreferences = {
+        ...pocketPrefs,
+        pushEnabled: true,
+      };
+      setPocketPrefs(updatedPrefs);
+      savePocketBuzzPreferences(updatedPrefs);
+
+      const receipt = await dispatchPocketBuzzNotification(
+        {
+          userId: user.uid,
+          title: `${activePersona.name} · Pocket Buzz Armed (L${activeIntensity})`,
+          body: `${activePersona.defaultGreeting} Pocket push notifications and intensity-calibrated vibration are now active.`,
+          personaId: activePersonaId,
+          personaName: activePersona.name,
+          intensityLevel: activeIntensity,
+          kind: 'manual_test',
+        },
+        updatedPrefs
+      );
+      setBuzzReceipts((prev) => [receipt, ...prev.slice(0, 5)]);
+      setStatusBanner(
+        res.permission === 'granted'
+          ? `Pocket Buzz & Service Worker Push armed for ${activePersona.name} (Level ${activeIntensity} vibration).`
+          : 'Pocket Buzz armed with haptic vibration & tactile audio pulse (grant browser notification permission for system tray alerts).'
+      );
+    } finally {
+      setSendingBuzz(false);
+    }
+  };
+
+  const handleTogglePocketPref = (key: keyof PocketBuzzPreferences) => {
+    const next: PocketBuzzPreferences = {
+      ...pocketPrefs,
+      [key]: !pocketPrefs[key],
+    };
+    setPocketPrefs(next);
+    savePocketBuzzPreferences(next);
+  };
+
+  const handleTriggerPocketBuzzTest = async (
+    kind: 'manual_test' | 'drift_alert' | 'session_start' = 'manual_test'
+  ) => {
+    if (!user) return;
+    setSendingBuzz(true);
+    try {
+      const nextSession = todaySessions.find((s) => s.status !== 'completed');
+      const driftGoal = unscheduledActiveGoals[0];
+
+      const title =
+        kind === 'drift_alert' && driftGoal
+          ? `${activePersona.name} · Drift Alert (L${activeIntensity})`
+          : kind === 'session_start' && nextSession
+          ? `${activePersona.name} · Block Starting (${formatHour(nextSession.startHour)})`
+          : `${activePersona.name} · L${activeIntensity} Pocket Check-In`;
+
+      const body =
+        kind === 'drift_alert' && driftGoal
+          ? `"${driftGoal.title}" still has 0 calendar blocks scheduled. Put it on the grid now.`
+          : kind === 'session_start' && nextSession
+          ? `"${nextSession.title}" (${nextSession.durationMinutes}m) is ready. Tap to mark complete or snooze.`
+          : `${activePersona.defaultGreeting} ${
+              activePersona.accountabilityProtocol ||
+              'Stay locked on your highest-leverage block today.'
+            }`;
+
+      const receipt = await dispatchPocketBuzzNotification(
+        {
+          userId: user.uid,
+          title,
+          body,
+          personaId: activePersonaId,
+          personaName: activePersona.name,
+          intensityLevel: activeIntensity,
+          sessionId: nextSession?.sessionId || null,
+          goalId: driftGoal?.goalId || nextSession?.goalId || null,
+          kind,
+        },
+        pocketPrefs
+      );
+      setBuzzReceipts((prev) => [receipt, ...prev.slice(0, 5)]);
+      setStatusBanner(
+        `Pocket Buzz dispatched by ${activePersona.name} (${INTENSITY_VIBRATION_PATTERNS[activeIntensity]?.label}).`
+      );
+    } finally {
+      setSendingBuzz(false);
     }
   };
 
@@ -579,13 +846,19 @@ export default function DashboardPage() {
                   <button
                     key={pid}
                     onClick={() => void handleSelectBuiltInPersona(pid)}
-                    className={`px-2.5 py-2 rounded-lg text-xs font-semibold border text-left transition-colors truncate ${
+                    className={`p-2 rounded-xl text-xs font-semibold border text-left transition-all flex items-center gap-2 min-w-0 ${
                       selected
-                        ? 'bg-white/10 border-amber-400 text-white'
-                        : 'bg-transparent border-white/10 text-gray-400 hover:text-white'
+                        ? 'bg-white/10 text-white'
+                        : 'bg-[#0c0c14]/60 border-white/10 text-gray-400 hover:text-white'
                     }`}
+                    style={{
+                      borderColor: selected ? p.color : undefined,
+                    }}
                   >
-                    {p.name} {!allowed ? '· $5' : ''}
+                    <CoachAvatar personaId={pid} accentColor={p.color} size="sm" active={selected} className="w-7 h-7 rounded-lg" />
+                    <span className="truncate">
+                      {p.name.split(' ')[0]} {!allowed ? '· $5' : ''}
+                    </span>
                   </button>
                 );
               })}
@@ -618,15 +891,32 @@ export default function DashboardPage() {
                         switchTab('studio');
                       }
                     }}
-                    className={`px-2.5 py-2 rounded-lg text-xs font-semibold border text-left transition-colors truncate ${
+                    className={`p-2 rounded-xl text-xs font-semibold border text-left transition-all flex items-center gap-2 min-w-0 ${
                       isSelected
-                        ? 'bg-white/10 border-amber-400 text-white'
+                        ? 'bg-white/10 text-white'
                         : agent
                         ? 'bg-white/5 border-white/15 text-gray-200 hover:border-white/30'
                         : 'bg-transparent border-dashed border-white/10 text-gray-500 hover:text-gray-300'
                     }`}
+                    style={{
+                      borderColor: isSelected && agent ? agent.accentColor : undefined,
+                    }}
                   >
-                    {agent ? agent.name : `+ Slot #${slot}`}
+                    {agent ? (
+                      <>
+                        <CoachAvatar
+                          personaId={agent.agentId}
+                          specialty={agent.specialty}
+                          accentColor={agent.accentColor}
+                          size="sm"
+                          active={isSelected}
+                          className="w-7 h-7 rounded-lg"
+                        />
+                        <span className="truncate">{agent.name}</span>
+                      </>
+                    ) : (
+                      <span className="truncate py-1">+ Slot #{slot}</span>
+                    )}
                   </button>
                 );
               })}
@@ -699,7 +989,30 @@ export default function DashboardPage() {
             <span className="font-bold text-white truncate">{tabTitles[activeTab]}</span>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              onClick={() =>
+                pushPermission !== 'granted' && !pocketPrefs.pushEnabled
+                  ? void handleEnablePocketPush()
+                  : void handleTriggerPocketBuzzTest('manual_test')
+              }
+              disabled={sendingBuzz}
+              title="Trigger or arm Pocket Buzz push notification & haptic vibration"
+              className={`px-3 py-2 rounded-lg border text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                pocketPrefs.pushEnabled
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                  : 'border-white/15 text-gray-300 hover:border-amber-400 hover:text-white'
+              }`}
+            >
+              {pocketPrefs.pushEnabled ? (
+                <BellRing className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <Bell className="w-3.5 h-3.5 text-amber-400" />
+              )}
+              <span className="hidden md:inline">
+                {pocketPrefs.pushEnabled ? 'Buzz Pocket Now' : 'Arm Pocket Buzz'}
+              </span>
+            </button>
             <button
               onClick={() => switchTab('studio')}
               className="hidden sm:flex px-3.5 py-2 rounded-lg border border-white/15 text-xs font-bold text-gray-200 hover:border-amber-400 transition-colors items-center gap-1.5 whitespace-nowrap shrink-0"
@@ -924,42 +1237,94 @@ export default function DashboardPage() {
           {/* TODAY TAB */}
           {activeTab === 'today' && (
             <>
-              {/* Coach Briefing Banner */}
-              <section className="rounded-2xl bg-[#141420] border border-white/10 p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="space-y-2 max-w-2xl">
-                  <div className="text-xs text-gray-400 flex flex-wrap items-center gap-2">
-                    <span style={{ color: activePersona.color }} className="font-bold">
-                      {activePersona.name}
-                    </span>
-                    {activePersona.isCustom && (
-                      <>
-                        <span>·</span>
-                        <span className="text-amber-300 font-semibold">
-                          Custom Agent ({activePersona.specialty})
-                        </span>
-                      </>
-                    )}
-                    <span>·</span>
-                    <span>Level {activeIntensity} ({INTENSITY_LABELS[activeIntensity]?.label})</span>
-                    <span>·</span>
-                    <span className="tabular-nums">{todayStr}</span>
+              {/* Individualized Coach Dossier & Briefing Hero Banner */}
+              <section
+                className="rounded-3xl p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6 transition-all duration-300 relative overflow-hidden"
+                style={{
+                  background: activeCoachIdentity.surfaceGradient,
+                  border: `2px solid ${activePersona.color}70`,
+                  boxShadow: `0 20px 50px -20px ${activePersona.color}40`,
+                }}
+              >
+                <div className="flex flex-col sm:flex-row items-start gap-5 max-w-3xl">
+                  <CoachAvatar
+                    personaId={activePersonaId}
+                    specialty={activePersona.specialty}
+                    accentColor={activePersona.color}
+                    size="xl"
+                    active
+                  />
+                  <div className="space-y-2">
+                    <div className="text-xs text-gray-300 flex flex-wrap items-center gap-2">
+                      <span
+                        style={{ color: activePersona.color }}
+                        className="font-black uppercase tracking-widest tabular-nums"
+                      >
+                        {activeCoachIdentity.callsign}
+                      </span>
+                      <span>·</span>
+                      <span className="font-bold text-white">{activePersona.name}</span>
+                      {activePersona.isCustom && (
+                        <>
+                          <span>·</span>
+                          <span className="text-amber-300 font-semibold">
+                            Custom Agent ({activePersona.specialty})
+                          </span>
+                        </>
+                      )}
+                      <span>·</span>
+                      <span>
+                        Level {activeIntensity} ({INTENSITY_LABELS[activeIntensity]?.label})
+                      </span>
+                      <span>·</span>
+                      <span className="tabular-nums text-gray-400">{todayStr}</span>
+                    </div>
+                    <h2
+                      className="text-2xl sm:text-3xl font-black text-white leading-tight"
+                      style={{ textWrap: 'balance', fontFamily: 'Nunito, sans-serif' }}
+                    >
+                      “{activePersona.defaultGreeting}”
+                    </h2>
+                    <p className="text-sm text-gray-300 leading-relaxed">
+                      {unscheduledActiveGoals.length > 0
+                        ? `${unscheduledActiveGoals.length} active goal(s) still lack calendar blocks — "${unscheduledActiveGoals[0].title}" needs a slot today.`
+                        : todaySessions.length > 0
+                        ? `You have ${todaySessions.length} execution block(s) on today's grid (${todayCompleted} completed).`
+                        : 'Your calendar is wide open today. Lock your first execution block onto the grid now.'}
+                    </p>
+                    <div className="pt-1 flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => speakText(activePersona.defaultGreeting)}
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-black transition-all hover:brightness-110"
+                        style={{
+                          background: `${activePersona.color}25`,
+                          color: activePersona.color,
+                          border: `1px solid ${activePersona.color}60`,
+                        }}
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        <span>Speak Coach Briefing</span>
+                        <CoachWaveformMeter color={activePersona.color} active bars={8} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => switchTab('studio')}
+                        className="text-xs font-bold text-gray-300 hover:text-white underline-offset-4 hover:underline"
+                      >
+                        {activePersona.isCustom ? 'Edit Custom Agent Rules →' : 'Switch or Build Custom Coach →'}
+                      </button>
+                    </div>
                   </div>
-                  <h2 className="text-2xl font-black text-white" style={{ textWrap: 'balance' }}>
-                    {activePersona.defaultGreeting}
-                  </h2>
-                  <p className="text-sm text-gray-400">
-                    {unscheduledActiveGoals.length > 0
-                      ? `${unscheduledActiveGoals.length} active goal(s) still lack calendar blocks — "${unscheduledActiveGoals[0].title}" needs a slot today.`
-                      : todaySessions.length > 0
-                      ? `You have ${todaySessions.length} session(s) on today's grid (${todayCompleted} completed).`
-                      : 'Your calendar is wide open today. Lock your first execution block now.'}
-                  </p>
                 </div>
 
-                <div className="flex items-center gap-6 shrink-0 tabular-nums border-t md:border-t-0 pt-4 md:pt-0 border-white/10">
+                <div className="flex items-center gap-6 shrink-0 tabular-nums border-t lg:border-t-0 pt-4 lg:pt-0 border-white/10">
                   <div>
                     <div className="text-xs text-gray-400">Today Done</div>
-                    <div className="text-3xl font-black text-amber-400">
+                    <div
+                      className="text-3xl font-black"
+                      style={{ color: activePersona.color }}
+                    >
                       {todayCompleted}/{todaySessions.length}
                     </div>
                   </div>
@@ -1073,6 +1438,157 @@ export default function DashboardPage() {
                   )}
                 </div>
               </div>
+
+              {/* Pocket Buzz & Web Push Accountability Loop Card */}
+              <section className="rounded-2xl bg-[#141420] border border-white/10 p-6 space-y-5">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 text-xs text-amber-400 font-bold">
+                      <Smartphone className="w-4 h-4" />
+                      <span>Web Push Service Worker + Intensity-Calibrated Haptic Pocket Buzz</span>
+                    </div>
+                    <h3 className="text-lg font-black text-white">
+                      Pocket Buzz Accountability Loop ({activePersona.name} · Level {activeIntensity})
+                    </h3>
+                    <p className="text-xs text-gray-400 max-w-2xl">
+                      Receive native OS/mobile push notifications and intensity-calibrated hardware vibration patterns ({INTENSITY_VIBRATION_PATTERNS[activeIntensity]?.label}) when blocks start or goals drift.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <button
+                      onClick={() => void handleEnablePocketPush()}
+                      disabled={sendingBuzz}
+                      className="px-4 py-2.5 rounded-xl bg-amber-400 text-[#0c0c14] text-xs font-black hover:brightness-110 transition-all disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {pushPermission === 'granted'
+                        ? 'Re-Sync Push & Test Pocket Buzz'
+                        : 'Enable OS Push & Pocket Buzz'}
+                    </button>
+                    <button
+                      onClick={() => void handleTriggerPocketBuzzTest('session_start')}
+                      disabled={sendingBuzz}
+                      className="px-3.5 py-2.5 rounded-xl border border-white/15 text-xs font-bold text-white hover:border-amber-400 transition-colors whitespace-nowrap"
+                    >
+                      Buzz Active Block
+                    </button>
+                    <button
+                      onClick={() => void handleTriggerPocketBuzzTest('drift_alert')}
+                      disabled={sendingBuzz}
+                      className="px-3.5 py-2.5 rounded-xl border border-white/15 text-xs font-bold text-gray-300 hover:border-red-400 hover:text-white transition-colors whitespace-nowrap"
+                    >
+                      Buzz Drift Nudge
+                    </button>
+                  </div>
+                </div>
+
+                {/* Push Switches & Status Row */}
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-white/10 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePocketPref('pushEnabled')}
+                    className={`p-3 rounded-xl border text-left transition-colors ${
+                      pocketPrefs.pushEnabled
+                        ? 'bg-emerald-500/10 border-emerald-500/40 text-white'
+                        : 'bg-[#0c0c14] border-white/10 text-gray-400'
+                    }`}
+                  >
+                    <div className="font-bold flex items-center justify-between">
+                      <span>Service Worker Push</span>
+                      <span className={pocketPrefs.pushEnabled ? 'text-emerald-400' : 'text-gray-500'}>
+                        {pocketPrefs.pushEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-gray-400 mt-1">
+                      Permission: {pushPermission} · {swArmedCount} block timer(s) armed
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePocketPref('hapticVibration')}
+                    className={`p-3 rounded-xl border text-left transition-colors ${
+                      pocketPrefs.hapticVibration
+                        ? 'bg-amber-500/10 border-amber-500/40 text-white'
+                        : 'bg-[#0c0c14] border-white/10 text-gray-400'
+                    }`}
+                  >
+                    <div className="font-bold flex items-center justify-between">
+                      <span>Haptic Pocket Vibration</span>
+                      <span className={pocketPrefs.hapticVibration ? 'text-amber-400' : 'text-gray-500'}>
+                        {pocketPrefs.hapticVibration ? 'ON' : 'OFF'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-gray-400 mt-1 truncate">
+                      L{activeIntensity}: [{INTENSITY_VIBRATION_PATTERNS[activeIntensity]?.pattern.join(', ')}] ms
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePocketPref('sessionStartAlerts')}
+                    className={`p-3 rounded-xl border text-left transition-colors ${
+                      pocketPrefs.sessionStartAlerts
+                        ? 'bg-amber-500/10 border-amber-500/40 text-white'
+                        : 'bg-[#0c0c14] border-white/10 text-gray-400'
+                    }`}
+                  >
+                    <div className="font-bold flex items-center justify-between">
+                      <span>Auto Block-Start Buzz</span>
+                      <span className={pocketPrefs.sessionStartAlerts ? 'text-amber-400' : 'text-gray-500'}>
+                        {pocketPrefs.sessionStartAlerts ? 'ON' : 'OFF'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-gray-400 mt-1">
+                      Fires actionable Complete/Snooze push at block hour
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePocketPref('tactileAudioPulse')}
+                    className={`p-3 rounded-xl border text-left transition-colors ${
+                      pocketPrefs.tactileAudioPulse
+                        ? 'bg-amber-500/10 border-amber-500/40 text-white'
+                        : 'bg-[#0c0c14] border-white/10 text-gray-400'
+                    }`}
+                  >
+                    <div className="font-bold flex items-center justify-between">
+                      <span>Tactile Audio Pulse</span>
+                      <span className={pocketPrefs.tactileAudioPulse ? 'text-amber-400' : 'text-gray-500'}>
+                        {pocketPrefs.tactileAudioPulse ? 'ON' : 'OFF'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-gray-400 mt-1">
+                      Low-frequency pocket pulse for non-vibrating devices
+                    </div>
+                  </button>
+                </div>
+
+                {buzzReceipts.length > 0 && (
+                  <div className="rounded-xl bg-[#0c0c14] border border-white/10 p-3.5 space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                      Recent Pocket Buzz Dispatches
+                    </div>
+                    <div className="space-y-1.5">
+                      {buzzReceipts.slice(0, 3).map((r) => (
+                        <div
+                          key={r.id}
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs border-b border-white/5 last:border-b-0 pb-1.5 last:pb-0"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-bold text-amber-300">{r.title}:</span>{' '}
+                            <span className="text-gray-300">{r.body}</span>
+                          </div>
+                          <span className="text-[11px] text-gray-500 shrink-0 tabular-nums">
+                            {r.deliveredVia} · [{r.vibrationPattern.join('-')}]ms
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
             </>
           )}
 
@@ -1116,6 +1632,15 @@ export default function DashboardPage() {
                   const slotAgent = customAgents.find((a) => a.slotIndex === slot);
                   const isEditing = selectedSlot === slot;
                   const isActiveCoach = Boolean(slotAgent && activePersonaId === slotAgent.agentId);
+                  const slotAccent =
+                    slotAgent?.accentColor ||
+                    CUSTOM_AGENT_PRESETS[(slot - 1) % CUSTOM_AGENT_PRESETS.length].accentColor;
+                  const slotIdentity = getCoachVisualIdentity(
+                    `custom_slot_${slot}`,
+                    slotAccent,
+                    slotAgent?.specialty,
+                    slot
+                  );
 
                   return (
                     <div
@@ -1126,45 +1651,83 @@ export default function DashboardPage() {
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') setSelectedSlot(slot);
                       }}
-                      className={`rounded-2xl p-5 border text-left transition-all cursor-pointer flex flex-col justify-between gap-4 ${
-                        isEditing
-                          ? 'bg-[#1a1628] border-amber-400'
-                          : 'bg-[#141420] border-white/10 hover:border-white/25'
-                      }`}
+                      className="rounded-2xl p-5 border text-left transition-all cursor-pointer flex flex-col justify-between gap-4 hover:-translate-y-0.5"
+                      style={{
+                        background: slotAgent ? slotIdentity.surfaceGradient : '#141420',
+                        borderColor: isEditing
+                          ? slotAccent
+                          : slotAgent
+                          ? `${slotAccent}55`
+                          : 'rgba(255,255,255,0.12)',
+                        boxShadow: isEditing ? `0 12px 30px -10px ${slotAccent}40` : 'none',
+                      }}
                     >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-xs text-gray-400 tabular-nums">
-                          <span>Custom Slot #{slot}</span>
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between text-xs text-gray-400 tabular-nums pb-2 border-b border-white/10">
+                          <span className="font-bold uppercase tracking-wider" style={{ color: slotAccent }}>
+                            SLOT #0{slot}
+                          </span>
                           {isActiveCoach ? (
                             <span className="text-emerald-400 font-bold">Active Coach ✓</span>
                           ) : slotAgent ? (
-                            <span style={{ color: slotAgent.accentColor }} className="font-semibold">
-                              L{slotAgent.defaultIntensity}
+                            <span style={{ color: slotAgent.accentColor }} className="font-bold">
+                              Level {slotAgent.defaultIntensity}
                             </span>
                           ) : (
-                            <span className="text-gray-500">Empty Slot</span>
+                            <span className="text-gray-500">Available</span>
                           )}
                         </div>
 
                         {slotAgent ? (
                           <>
-                            <div className="text-base font-black text-white truncate">
-                              {slotAgent.name}
+                            <div className="flex items-center gap-3">
+                              <CoachAvatar
+                                personaId={slotAgent.agentId}
+                                specialty={slotAgent.specialty}
+                                accentColor={slotAgent.accentColor}
+                                size="md"
+                                active={isActiveCoach || isEditing}
+                              />
+                              <div className="min-w-0">
+                                <div className="text-base font-black text-white truncate">
+                                  {slotAgent.name}
+                                </div>
+                                <div
+                                  className="text-xs font-semibold truncate"
+                                  style={{ color: slotAgent.accentColor }}
+                                >
+                                  {slotAgent.specialty}
+                                </div>
+                              </div>
                             </div>
-                            <div className="text-xs font-semibold" style={{ color: slotAgent.accentColor }}>
-                              {slotAgent.specialty}
-                            </div>
-                            <p className="text-xs text-gray-400 line-clamp-2">
+                            <p className="text-xs text-gray-300 line-clamp-2 leading-relaxed">
                               {slotAgent.accountabilityProtocol}
                             </p>
                           </>
                         ) : (
                           <>
-                            <div className="text-base font-bold text-gray-300">
-                              + Build Coach #{slot}
+                            <div className="flex items-center gap-3">
+                              <CoachAvatar
+                                personaId={`custom_slot_${slot}`}
+                                specialty={
+                                  CUSTOM_AGENT_PRESETS[(slot - 1) % CUSTOM_AGENT_PRESETS.length]
+                                    .specialty
+                                }
+                                accentColor={slotAccent}
+                                size="md"
+                                active={isEditing}
+                              />
+                              <div>
+                                <div className="text-base font-bold text-gray-200">
+                                  + Build Coach #{slot}
+                                </div>
+                                <div className="text-[11px] text-gray-400">
+                                  Ready to engineer
+                                </div>
+                              </div>
                             </div>
-                            <p className="text-xs text-gray-500">
-                              Click to configure a Workout, Goal-Setting, or Custom Accountability agent.
+                            <p className="text-xs text-gray-400 leading-relaxed">
+                              Click to configure a Workout, Goal-Setting, Deep Work, or Custom Accountability agent.
                             </p>
                           </>
                         )}
@@ -1178,9 +1741,10 @@ export default function DashboardPage() {
                               e.stopPropagation();
                               void handleSelectCustomAgent(slotAgent);
                             }}
-                            className="text-xs font-bold text-amber-400 hover:underline"
+                            className="text-xs font-bold hover:underline"
+                            style={{ color: slotAgent.accentColor }}
                           >
-                            {isActiveCoach ? 'Currently Active' : 'Set as Active Coach'}
+                            {isActiveCoach ? 'Currently Active' : 'Set as Active Coach →'}
                           </button>
                           <button
                             type="button"
@@ -1189,7 +1753,7 @@ export default function DashboardPage() {
                               void deleteCustomAgent(slotAgent.agentId);
                             }}
                             title="Delete custom agent"
-                            className="p-1.5 rounded-lg text-gray-500 hover:text-red-400 transition-colors"
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-red-400 transition-colors"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1398,28 +1962,66 @@ export default function DashboardPage() {
                 {/* Right Column: Live Agent Preview & Quick Blueprints */}
                 <div className="space-y-4">
                   <div
-                    className="rounded-2xl p-6 bg-[#141420] space-y-4"
-                    style={{ border: `2px solid ${agentColor}` }}
+                    className="rounded-3xl p-6 space-y-4 transition-all"
+                    style={{
+                      background: getCoachVisualIdentity(
+                        `custom_slot_${selectedSlot}`,
+                        agentColor,
+                        agentSpecialty,
+                        selectedSlot
+                      ).surfaceGradient,
+                      border: `2px solid ${agentColor}`,
+                      boxShadow: `0 18px 45px -15px ${agentColor}45`,
+                    }}
                   >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold" style={{ color: agentColor }}>
-                        Slot #{selectedSlot} Live Preview
+                    <div className="flex items-center justify-between text-xs pb-3 border-b border-white/10">
+                      <span className="font-black uppercase tracking-widest" style={{ color: agentColor }}>
+                        SLOT #0{selectedSlot} // LIVE DOSSIER PREVIEW
                       </span>
-                      <span className="text-gray-400 tabular-nums">
+                      <span className="text-gray-300 font-bold tabular-nums">
                         Level {agentIntensity} · {agentStyle}
                       </span>
                     </div>
 
-                    <div>
-                      <h4 className="text-xl font-black text-white">{agentName || 'Unnamed Agent'}</h4>
-                      <p className="text-xs font-semibold" style={{ color: agentColor }}>
-                        {agentSpecialty} · {agentTagline}
-                      </p>
+                    <div className="flex items-center gap-4">
+                      <CoachAvatar
+                        personaId={`custom_slot_${selectedSlot}`}
+                        specialty={agentSpecialty}
+                        accentColor={agentColor}
+                        size="xl"
+                        active
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold uppercase tracking-wider" style={{ color: agentColor }}>
+                          {agentSpecialty}
+                        </div>
+                        <h4 className="text-2xl font-black text-white truncate">
+                          {agentName || 'Unnamed Agent'}
+                        </h4>
+                        <p className="text-xs text-gray-300 mt-0.5 line-clamp-1">
+                          {agentTagline}
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="rounded-xl bg-[#0c0c14] border border-white/10 p-3.5 space-y-2">
-                      <div className="text-[11px] text-gray-400 font-semibold">
-                        Sample Dispatch Response
+                    <div className="rounded-2xl bg-[#0c0c14]/85 border border-white/10 p-4 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                          Sample Spoken & Push Dispatch
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => speakText(`${agentPhrase} ${agentProtocol}`)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-black transition-all"
+                          style={{
+                            background: `${agentColor}22`,
+                            color: agentColor,
+                            border: `1px solid ${agentColor}55`,
+                          }}
+                        >
+                          <Volume2 className="w-3 h-3" />
+                          <span>Test Voice</span>
+                        </button>
                       </div>
                       <p className="text-xs text-gray-200 leading-relaxed italic">
                         “{agentPhrase} Applying your protocol: {agentProtocol}”
@@ -1669,21 +2271,46 @@ export default function DashboardPage() {
           {/* VOICE & CHECK-IN TAB */}
           {activeTab === 'coach' && (
             <div className="grid lg:grid-cols-5 gap-6 items-start">
-              <div className="lg:col-span-2 rounded-2xl bg-[#141420] border border-white/10 p-6 space-y-5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-lg font-black text-white">Live Coach Dispatch</h3>
-                    <p className="text-xs text-gray-400">
-                      {activePersona.name} {activePersona.isCustom ? `(${activePersona.specialty})` : ''} · Level {activeIntensity}
-                    </p>
+              <div
+                className="lg:col-span-2 rounded-3xl p-6 space-y-5 transition-all"
+                style={{
+                  background: activeCoachIdentity.surfaceGradient,
+                  border: `2px solid ${activePersona.color}70`,
+                  boxShadow: `0 20px 50px -20px ${activePersona.color}40`,
+                }}
+              >
+                <div className="flex items-start justify-between gap-3 pb-4 border-b border-white/10">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <CoachAvatar
+                      personaId={activePersonaId}
+                      specialty={activePersona.specialty}
+                      accentColor={activePersona.color}
+                      size="lg"
+                      active
+                      speaking={isListening}
+                    />
+                    <div className="min-w-0">
+                      <div
+                        className="text-[11px] font-black uppercase tracking-widest tabular-nums"
+                        style={{ color: activePersona.color }}
+                      >
+                        {activeCoachIdentity.callsign}
+                      </div>
+                      <h3 className="text-xl font-black text-white truncate">
+                        {activePersona.name}
+                      </h3>
+                      <p className="text-xs text-gray-300 truncate">
+                        {activePersona.isCustom ? activePersona.specialty : activeCoachIdentity.archetypeLabel} · Level {activeIntensity}
+                      </p>
+                    </div>
                   </div>
                   <button
                     onClick={() => setSpeechEnabled(!speechEnabled)}
                     title="Toggle spoken audio response"
-                    className={`p-2 rounded-lg border text-xs ${
+                    className={`p-2.5 rounded-xl border text-xs shrink-0 ${
                       speechEnabled
-                        ? 'border-amber-400/50 text-amber-400 bg-amber-400/10'
-                        : 'border-white/10 text-gray-500'
+                        ? 'border-amber-400/60 text-amber-400 bg-amber-400/15'
+                        : 'border-white/10 text-gray-500 bg-[#0c0c14]'
                     }`}
                   >
                     <Volume2 className="w-4 h-4" />
@@ -1691,43 +2318,89 @@ export default function DashboardPage() {
                 </div>
 
                 {/* Quick Coach Switcher (Standard + Custom Built Agents) */}
-                {customAgents.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] text-gray-400">Active Custom & Standard Roster</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {customAgents.map((ca) => (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                    Switch Active Coach ({4 + customAgents.length} in Roster)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(Object.keys(PERSONA_MAP) as BuiltInPersonaId[]).map((pid) => {
+                      const p = PERSONA_MAP[pid];
+                      const selected = activePersonaId === pid;
+                      return (
+                        <button
+                          key={pid}
+                          type="button"
+                          onClick={() => void handleSelectBuiltInPersona(pid)}
+                          className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
+                            selected
+                              ? 'bg-white/15 text-white'
+                              : 'bg-[#0c0c14]/70 border-white/10 text-gray-300 hover:text-white'
+                          }`}
+                          style={{ borderColor: selected ? p.color : undefined }}
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: p.color }}
+                          />
+                          <span>{p.name}</span>
+                        </button>
+                      );
+                    })}
+                    {customAgents.map((ca) => {
+                      const selected = activePersonaId === ca.agentId;
+                      return (
                         <button
                           key={ca.agentId}
                           type="button"
                           onClick={() => void handleSelectCustomAgent(ca)}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${
-                            activePersonaId === ca.agentId
-                              ? 'bg-amber-400 text-[#0c0c14] border-amber-400'
-                              : 'bg-[#0c0c14] border-white/15 text-gray-300 hover:text-white'
+                          className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
+                            selected
+                              ? 'bg-white/15 text-white'
+                              : 'bg-[#0c0c14]/70 border-white/10 text-gray-300 hover:text-white'
                           }`}
+                          style={{ borderColor: selected ? ca.accentColor : undefined }}
                         >
-                          {ca.name}
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: ca.accentColor }}
+                          />
+                          <span>{ca.name}</span>
                         </button>
-                      ))}
-                    </div>
+                      );
+                    })}
                   </div>
-                )}
+                </div>
 
                 {/* Microphone Button */}
-                <div className="py-4 flex flex-col items-center justify-center gap-3">
+                <div className="py-4 px-4 rounded-2xl bg-[#0c0c14]/70 border border-white/10 flex flex-col items-center justify-center gap-3">
                   <button
                     onClick={handleToggleVoiceCapture}
                     className={`w-20 h-20 rounded-full border-2 flex items-center justify-center transition-all ${
                       isListening
                         ? 'bg-red-500/20 border-red-400 text-red-400 scale-105'
                         : tierSpec.voiceCoachingIncluded
-                        ? 'bg-amber-400/15 border-amber-400 text-amber-400 hover:scale-105'
+                        ? 'hover:scale-105'
                         : 'bg-white/5 border-white/15 text-gray-400 hover:border-amber-400/50'
                     }`}
+                    style={
+                      !isListening && tierSpec.voiceCoachingIncluded
+                        ? {
+                            background: `${activePersona.color}22`,
+                            borderColor: activePersona.color,
+                            color: activePersona.color,
+                            boxShadow: `0 0 25px ${activePersona.color}35`,
+                          }
+                        : undefined
+                    }
                   >
                     {isListening ? <MicOff className="w-8 h-8" /> : <Mic className="w-8 h-8" />}
                   </button>
-                  <p className="text-xs text-gray-400 text-center">
+                  <CoachWaveformMeter
+                    color={activePersona.color}
+                    active={isListening}
+                    bars={16}
+                  />
+                  <p className="text-xs text-gray-300 text-center">
                     {isListening
                       ? 'Listening… speak your check-in now'
                       : tierSpec.voiceCoachingIncluded
@@ -1746,7 +2419,7 @@ export default function DashboardPage() {
                     <button
                       key={q}
                       onClick={() => void handleSendCoachPrompt(q, 'text')}
-                      className="px-3 py-1.5 rounded-lg bg-[#0c0c14] border border-white/10 text-xs text-gray-300 hover:border-amber-400/50 hover:text-white transition-colors"
+                      className="px-3 py-1.5 rounded-xl bg-[#0c0c14]/80 border border-white/10 text-xs text-gray-200 hover:border-amber-400/60 hover:text-white transition-colors"
                     >
                       {q}
                     </button>
@@ -1767,12 +2440,13 @@ export default function DashboardPage() {
                     value={coachInput}
                     onChange={(e) => setCoachInput(e.target.value)}
                     placeholder={`Message ${activePersona.name}…`}
-                    className="flex-1 px-3 py-2.5 rounded-xl bg-[#0c0c14] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-400"
+                    className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#0c0c14] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-400"
                   />
                   <button
                     type="submit"
                     aria-label="Send check-in"
-                    className="p-2.5 rounded-xl bg-amber-400 text-[#0c0c14] hover:brightness-110 transition-all shrink-0"
+                    className="p-2.5 rounded-xl text-[#0c0c14] hover:brightness-110 transition-all shrink-0"
+                    style={{ backgroundColor: activePersona.color }}
                   >
                     <Send className="w-4 h-4" />
                   </button>
@@ -1780,9 +2454,14 @@ export default function DashboardPage() {
               </div>
 
               {/* Immutable Check-in Log */}
-              <div className="lg:col-span-3 rounded-2xl bg-[#141420] border border-white/10 divide-y divide-white/10">
-                <div className="px-5 py-4 flex items-center justify-between">
-                  <h3 className="text-base font-black text-white">Coaching Dispatch History</h3>
+              <div className="lg:col-span-3 rounded-3xl bg-[#141420] border border-white/10 divide-y divide-white/10 overflow-hidden">
+                <div className="px-6 py-4 flex items-center justify-between bg-[#10101a]">
+                  <div>
+                    <h3 className="text-base font-black text-white">Coaching Dispatch History</h3>
+                    <p className="text-xs text-gray-400">
+                      Every spoken and text check-in persisted in Firestore with coach persona & intensity
+                    </p>
+                  </div>
                   <span className="text-xs text-gray-400 tabular-nums">{checkins.length} entries</span>
                 </div>
                 {checkins.length === 0 ? (
@@ -1792,18 +2471,57 @@ export default function DashboardPage() {
                 ) : (
                   checkins.slice(0, 12).map((chk) => {
                     const resolved = resolvePersonaInfo(chk.persona, customAgents);
+                    const chkIdentity = getCoachVisualIdentity(
+                      chk.persona,
+                      resolved.color,
+                      resolved.specialty
+                    );
                     return (
-                      <div key={chk.checkinId} className="p-5 space-y-2.5">
-                        <div className="flex items-center justify-between text-xs text-gray-400">
-                          <span>
-                            <strong style={{ color: resolved.color }}>{resolved.name}</strong>
-                            {resolved.isCustom ? ` (${resolved.specialty})` : ''} · Level {chk.intensityLevel} · {chk.channel}
-                          </span>
+                      <div key={chk.checkinId} className="p-5 flex items-start gap-4 hover:bg-white/[0.015] transition-colors">
+                        <CoachAvatar
+                          personaId={chk.persona}
+                          specialty={resolved.specialty}
+                          accentColor={resolved.color}
+                          size="md"
+                          active
+                        />
+                        <div className="flex-1 min-w-0 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400">
+                            <div className="flex items-center gap-2">
+                              <strong style={{ color: resolved.color }} className="font-black">
+                                {resolved.name}
+                              </strong>
+                              <span className="text-[11px] font-mono text-gray-500">
+                                {chkIdentity.callsign}
+                              </span>
+                              {resolved.isCustom && (
+                                <span className="text-amber-300 font-semibold">
+                                  ({resolved.specialty})
+                                </span>
+                              )}
+                              <span>·</span>
+                              <span>Level {chk.intensityLevel}</span>
+                              <span>·</span>
+                              <span className="uppercase">{chk.channel}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => speakText(chk.coachReply)}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold hover:underline"
+                              style={{ color: resolved.color }}
+                            >
+                              <Volume2 className="w-3 h-3" />
+                              <span>Replay Audio</span>
+                            </button>
+                          </div>
+                          <p className="text-xs text-gray-400">You: “{chk.prompt}”</p>
+                          <p
+                            className="text-sm text-white font-medium leading-relaxed pl-3 border-l-2"
+                            style={{ borderLeftColor: resolved.color }}
+                          >
+                            {chk.coachReply}
+                          </p>
                         </div>
-                        <p className="text-xs text-gray-400">You: “{chk.prompt}”</p>
-                        <p className="text-sm text-white font-medium leading-relaxed">
-                          {chk.coachReply}
-                        </p>
                       </div>
                     );
                   })

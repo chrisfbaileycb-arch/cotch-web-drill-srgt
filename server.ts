@@ -282,6 +282,116 @@ async function startServer() {
     }
   });
 
+  // ---------------------------------------------------------------------------
+  // Web Push & Pocket Buzz Accountability Notification Endpoints
+  // ---------------------------------------------------------------------------
+  const DEFAULT_PREVIEW_VAPID_PUBLIC_KEY =
+    process.env.VAPID_PUBLIC_KEY?.trim() ||
+    'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U';
+
+  interface PushDeviceRegistration {
+    userId: string;
+    endpoint: string;
+    keys?: { p256dh?: string; auth?: string };
+    personaId: string;
+    intensityLevel: number;
+    registeredAt: string;
+  }
+
+  const pushRegistrations = new Map<string, PushDeviceRegistration>();
+
+  app.get('/api/push/public-key', (_req: Request, res: Response) => {
+    res.json({
+      vapidPublicKey: DEFAULT_PREVIEW_VAPID_PUBLIC_KEY,
+      customVapidConfigured: Boolean(process.env.VAPID_PUBLIC_KEY?.trim()),
+      activeSubscriptions: pushRegistrations.size,
+    });
+  });
+
+  app.post('/api/push/subscribe', (req: Request, res: Response) => {
+    const { userId, subscription, personaId, intensityLevel } = req.body as {
+      userId?: string;
+      subscription?: { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
+      personaId?: string;
+      intensityLevel?: number;
+    };
+
+    if (!userId) {
+      res.status(400).json({ error: 'Missing required field: userId' });
+      return;
+    }
+
+    const endpoint = subscription?.endpoint || `sw-local://${userId}`;
+    const record: PushDeviceRegistration = {
+      userId,
+      endpoint,
+      keys: subscription?.keys,
+      personaId: personaId || 'core',
+      intensityLevel: Math.min(5, Math.max(1, Number(intensityLevel) || 3)),
+      registeredAt: new Date().toISOString(),
+    };
+
+    pushRegistrations.set(`${userId}:${endpoint}`, record);
+
+    res.json({
+      registered: true,
+      endpoint,
+      registeredAt: record.registeredAt,
+    });
+  });
+
+  app.post('/api/push/dispatch', (req: Request, res: Response) => {
+    const {
+      userId,
+      title,
+      body,
+      personaId,
+      personaName,
+      intensityLevel,
+      vibrationPattern,
+      sessionId,
+      goalId,
+      kind,
+    } = req.body as {
+      userId?: string;
+      title?: string;
+      body?: string;
+      personaId?: string;
+      personaName?: string;
+      intensityLevel?: number;
+      vibrationPattern?: number[];
+      sessionId?: string;
+      goalId?: string;
+      kind?: string;
+    };
+
+    if (!userId || !title || !body) {
+      res.status(400).json({ error: 'Missing required fields: userId, title, body' });
+      return;
+    }
+
+    const safeIntensity = Math.min(5, Math.max(1, Number(intensityLevel) || 3));
+    const dispatchId = `buzz_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    res.json({
+      dispatched: true,
+      dispatchId,
+      dispatchedAt: new Date().toISOString(),
+      payload: {
+        title,
+        body,
+        personaId: personaId || 'core',
+        personaName: personaName || 'Coach Core',
+        intensityLevel: safeIntensity,
+        vibrationPattern: Array.isArray(vibrationPattern) ? vibrationPattern : undefined,
+        sessionId: sessionId || null,
+        goalId: goalId || null,
+        kind: kind || 'pocket_buzz',
+        tag: `heycoach-${kind || 'buzz'}-${sessionId || dispatchId}`,
+      },
+    });
+  });
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

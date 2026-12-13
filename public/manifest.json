@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "HeyCoach — Your AI Accountability Coach",
+  "short_name": "HeyCoach",
+  "description": "4 standard AI coaches + 4 custom-built agents with real-time calendar ownership, voice coaching, and pocket push notifications.",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0c0c14",
+  "theme_color": "#F59E0B",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon",
+      "purpose": "any"
+    },
+    {
+      "src": "/placeholder.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
