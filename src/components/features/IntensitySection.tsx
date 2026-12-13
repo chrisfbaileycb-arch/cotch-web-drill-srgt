@@ -27,8 +27,8 @@ const LEVELS: IntensityStageSpec[] = [
     label: 'Gentle',
     tierRequirement: 'Included in Starter ($0)',
     color: '#10B981',
-    leadPersonaId: 'zen',
-    leadPersonaName: 'Zen Guide',
+    leadPersonaId: 'core',
+    leadPersonaName: 'Coach Core',
     description: 'Low-friction check-ins, single soft pocket tap, spacious delivery.',
     quote: 'Take a breath. What is the single block that deserves your clearest focus today?',
     energy: 'Calm & restorative cadence',
@@ -53,11 +53,11 @@ const LEVELS: IntensityStageSpec[] = [
     label: 'Firm',
     tierRequirement: 'Unlocked in Pro ($5/mo)',
     color: '#F59E0B',
-    leadPersonaId: 'core',
-    leadPersonaName: 'Coach Core',
+    leadPersonaId: 'drift',
+    leadPersonaName: 'Drift Breaker',
     description: 'Direct accountability — flags unscheduled goals and demands calendar ownership.',
-    quote: 'That active goal still has zero calendar blocks assigned. Put it on the grid before noon.',
-    energy: 'Balanced championship pressure',
+    quote: 'No excuses. That active goal still has zero calendar blocks assigned. Put it on the grid before noon.',
+    energy: 'Stubborn zero-drift pressure',
     barWidth: '60%',
     speechRate: 1.04,
   },
@@ -80,9 +80,9 @@ const LEVELS: IntensityStageSpec[] = [
     tierRequirement: 'Max Tier Exclusive ($10/mo · $100/yr)',
     color: '#EF4444',
     leadPersonaId: 'drill',
-    leadPersonaName: 'Drill Sergeant',
+    leadPersonaName: 'Iron Rule',
     description: 'Zero-tolerance execution — multi-pulse pocket alarm and strict snooze guardrails.',
-    quote: 'Second snooze detected. Your target is still unshipped. Lock in and finish the block now.',
+    quote: 'Second snooze detected. Whistle is up and your target is still unshipped. Lock in and finish now.',
     energy: 'Zero-drift tactical command',
     barWidth: '100%',
     speechRate: 1.15,
@@ -214,10 +214,12 @@ export default function IntensitySection() {
             <div className="flex items-center gap-4">
               <CoachAvatar
                 personaId={activeLevel.leadPersonaId}
+                avatarPreset={activeLevel.leadPersonaId}
                 accentColor={activeLevel.color}
                 size="xl"
+                variant="card"
                 active
-                speaking={speaking}
+                speaking={speaking || buzzing}
               />
               <div>
                 <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider mb-1">

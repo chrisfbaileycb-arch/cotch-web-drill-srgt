@@ -1,10 +1,17 @@
 export type MembershipTier = 'starter' | 'pro' | 'max';
 export type BillingCycle = 'free' | 'monthly' | 'annual';
-export type BuiltInPersonaId = 'drill' | 'core' | 'builder' | 'zen';
-export type CoachPersonaId = string; // BuiltInPersonaId or custom agentId ('custom_*')
+export type BuiltInPersonaId = 'core' | 'drift' | 'drill' | 'builder';
+export type CustomAgentAvatarPreset = BuiltInPersonaId | 'custom';
+export type CoachPersonaId = string; // BuiltInPersonaId (or legacy 'zen') or custom agentId ('custom_*')
 export type LifeArea = 'Work' | 'Health' | 'Learning' | 'Finance' | 'Creative' | 'Relationships';
 export type GoalHorizon = 'daily' | 'weekly' | 'monthly';
 export type DayPart = 'morning' | 'midday' | 'evening';
+
+/**
+ * Single source of truth for the custom agent tier copy across the entire app
+ * (landing page, pricing matrix, Membership tab, Agent Studio header, unlock buttons, and upgrade modal).
+ */
+export const CUSTOM_TIER_STANDARD_COPY = '4 Custom Coach Slots (8 Total Coaches)';
 
 export type CustomAgentSpecialty =
   | 'Workout & Fitness'
@@ -64,6 +71,7 @@ export interface CustomAgentBlueprintPreset {
   signaturePhrase: string;
   accentColor: CustomAgentAccentColor;
   defaultIntensity: number;
+  avatarPreset: BuiltInPersonaId;
 }
 
 export const CUSTOM_AGENT_PRESETS: CustomAgentBlueprintPreset[] = [
@@ -79,6 +87,7 @@ export const CUSTOM_AGENT_PRESETS: CustomAgentBlueprintPreset[] = [
     signaturePhrase: 'The bar is loaded and your training window is open. Let us get the reps in.',
     accentColor: '#EF4444',
     defaultIntensity: 4,
+    avatarPreset: 'drill',
   },
   {
     id: 'goal_setting',
@@ -92,6 +101,7 @@ export const CUSTOM_AGENT_PRESETS: CustomAgentBlueprintPreset[] = [
     signaturePhrase: 'An unscheduled goal is just a wish. Which block moves the needle today?',
     accentColor: '#F59E0B',
     defaultIntensity: 3,
+    avatarPreset: 'drift',
   },
   {
     id: 'deep_work',
@@ -105,6 +115,7 @@ export const CUSTOM_AGENT_PRESETS: CustomAgentBlueprintPreset[] = [
     signaturePhrase: 'Close the tabs. Your 90-minute deep work sprint starts right now.',
     accentColor: '#8B5CF6',
     defaultIntensity: 5,
+    avatarPreset: 'builder',
   },
   {
     id: 'recovery',
@@ -118,6 +129,7 @@ export const CUSTOM_AGENT_PRESETS: CustomAgentBlueprintPreset[] = [
     signaturePhrase: 'Recovery is where adaptation happens. Honor your evening cutoff tonight.',
     accentColor: '#10B981',
     defaultIntensity: 2,
+    avatarPreset: 'core',
   },
 ];
 
@@ -178,8 +190,8 @@ export const MEMBERSHIP_TIERS: MembershipPlanSpec[] = [
   {
     tier: 'pro',
     name: 'Pro Coach',
-    audience: 'For all 4 standard AI coaches',
-    tagline: 'Unlock all 4 standard AI Coach Personas, unlimited goals across 6 life areas, and the 7-day planner.',
+    audience: 'For all 4 built-in 3D coaches',
+    tagline: 'Unlock all 4 built-in 3D Coach Personas, unlimited goals across 6 life areas, and the 7-day planner.',
     accentColor: '#F59E0B',
     borderColor: '#78350f',
     monthlyPriceDollars: 5,
@@ -190,13 +202,13 @@ export const MEMBERSHIP_TIERS: MembershipPlanSpec[] = [
     annualCents: 5000,
     annualSavingsCents: 1000,
     maxActiveGoals: null,
-    allowedPersonas: ['drill', 'core', 'builder', 'zen'],
+    allowedPersonas: ['core', 'drift', 'drill', 'builder'],
     maxCustomAgents: 0,
     maxIntensityLevel: 4,
     voiceCoachingIncluded: false,
     driftAlertsIncluded: true,
     features: [
-      'All 4 Standard Coach Personas (Drill, Core, Builder, Zen)',
+      'All 4 Built-In 3D Coaches (Coach Core, Drift Breaker, Iron Rule, Builder)',
       'Unlimited goals across all 6 life areas',
       'Intensity Levels 1–4 (up to Sharp)',
       'Full 7-day time-grid calendar planner',
@@ -206,9 +218,8 @@ export const MEMBERSHIP_TIERS: MembershipPlanSpec[] = [
   {
     tier: 'max',
     name: 'Max · Build Your Own Agent',
-    audience: '4 standard coaches + 4 custom-built agents',
-    tagline:
-      'Build up to 4 custom AI persona coaches (Workout Coach, Goal-Setting Coach, Deep Work Lead) with custom accountability protocols — $100/yr saves $20 upfront.',
+    audience: CUSTOM_TIER_STANDARD_COPY,
+    tagline: `${CUSTOM_TIER_STANDARD_COPY} — design Workout, Goal-Setting, Deep Work, or Recovery coaches with custom 3D avatars and protocols. $100/yr saves $20 upfront.`,
     accentColor: '#EF4444',
     borderColor: '#7f1d1d',
     monthlyPriceDollars: 10,
@@ -219,17 +230,17 @@ export const MEMBERSHIP_TIERS: MembershipPlanSpec[] = [
     annualCents: 10000,
     annualSavingsCents: 2000,
     maxActiveGoals: null,
-    allowedPersonas: ['drill', 'core', 'builder', 'zen'],
+    allowedPersonas: ['core', 'drift', 'drill', 'builder'],
     maxCustomAgents: 4,
     maxIntensityLevel: 5,
     voiceCoachingIncluded: true,
     driftAlertsIncluded: true,
     highlight: true,
-    badgeText: 'Build Your Own Agents · Save $20/yr',
+    badgeText: '4 Custom Coach Slots · Save $20/yr',
     features: [
-      'Everything in Pro ($5 tier — all 4 standard coaches)',
-      'Build Your Own Agent Studio: create 4 additional custom coaches (8 total roster)',
-      'Custom Workout, Goal-Setting, Deep Work, or Recovery accountability protocols',
+      'Everything in Pro ($5 tier — all 4 built-in 3D coaches)',
+      `${CUSTOM_TIER_STANDARD_COPY} inside Agent Studio`,
+      '3D Avatar Selector + custom character portrait uploads with amber rim lighting',
       'Level 5 "Maximum" Zero-Tolerance Intensity & snooze guardrails',
       'Hands-free live Voice Coaching & spoken dispatch in your custom agent’s persona',
       '$100/yr upfront option ($20 annual savings vs $10/mo)',
@@ -282,9 +293,10 @@ export function getPricingTuple(
 export interface PersonaInfo {
   id: string;
   name: string;
+  subtitle: string;
   tagline: string;
   color: string;
-  emoji: string;
+  avatarPreset: CustomAgentAvatarPreset;
   defaultGreeting: string;
   isCustom?: boolean;
   specialty?: CustomAgentSpecialty;
@@ -293,39 +305,59 @@ export interface PersonaInfo {
 }
 
 export const PERSONA_MAP: Record<BuiltInPersonaId, PersonaInfo> = {
-  drill: {
-    id: 'drill',
-    name: 'Drill Sergeant',
-    tagline: 'No excuses. Results only.',
-    color: '#EF4444',
-    emoji: '⚡',
-    defaultGreeting: 'Eyes up. The clock is running — every unscheduled goal is drift.',
-  },
   core: {
     id: 'core',
     name: 'Coach Core',
-    tagline: 'Firm, warm, and direct.',
+    subtitle: 'Athletic Techwear Mentor',
+    tagline: 'Firm, warm, and direct execution partner.',
     color: '#F59E0B',
-    emoji: '🏆',
+    avatarPreset: 'core',
     defaultGreeting: 'The day is moving. Let us lock your anchor blocks and stay ahead of the clock.',
+  },
+  drift: {
+    id: 'drift',
+    name: 'Drift Breaker',
+    subtitle: 'The Donkey · Schedule Enforcer',
+    tagline: 'No excuses. Stubbornly refuses procrastination.',
+    color: '#F59E0B',
+    avatarPreset: 'drift',
+    defaultGreeting: 'No excuses. Let us lock it in — your schedule does not negotiate with drift.',
+  },
+  drill: {
+    id: 'drill',
+    name: 'Iron Rule',
+    subtitle: 'The Alligator · Discipline Commander',
+    tagline: 'Level 4–5 intensity. Results only.',
+    color: '#EF4444',
+    avatarPreset: 'drill',
+    defaultGreeting: 'Whistle is up. The clock is running — every unscheduled goal is drift.',
   },
   builder: {
     id: 'builder',
     name: 'Builder',
-    tagline: 'Ship progress every block.',
+    subtitle: 'The Furry Mentor · Sprint Lead',
+    tagline: 'Creative sprints & deep-work execution.',
     color: '#8B5CF6',
-    emoji: '🚀',
+    avatarPreset: 'builder',
     defaultGreeting: 'Every calendar block is a commit. Cut scope if needed, but ship output today.',
   },
-  zen: {
-    id: 'zen',
-    name: 'Zen Guide',
-    tagline: 'Presence leads to depth.',
-    color: '#10B981',
-    emoji: '🌿',
-    defaultGreeting: 'Clear the noise. Choose one high-clarity block and give it your undivided presence.',
-  },
 };
+
+export const BUILTIN_PERSONA_IDS: BuiltInPersonaId[] = ['core', 'drift', 'drill', 'builder'];
+
+export function isBuiltInPersonaId(personaId: string | undefined): boolean {
+  if (!personaId) return false;
+  return personaId === 'zen' || BUILTIN_PERSONA_IDS.includes(personaId as BuiltInPersonaId);
+}
+
+export function normalizeBuiltInPersonaId(personaId: string | undefined): BuiltInPersonaId | null {
+  if (!personaId) return null;
+  if (personaId === 'zen') return 'drift';
+  if (BUILTIN_PERSONA_IDS.includes(personaId as BuiltInPersonaId)) {
+    return personaId as BuiltInPersonaId;
+  }
+  return null;
+}
 
 export interface CustomAgentSummary {
   agentId: string;
@@ -338,23 +370,26 @@ export interface CustomAgentSummary {
   signaturePhrase: string;
   accentColor: CustomAgentAccentColor;
   defaultIntensity: number;
+  avatarPreset?: CustomAgentAvatarPreset;
 }
 
 export function resolvePersonaInfo(
   personaId: string | undefined,
   customAgents: CustomAgentSummary[] = []
 ): PersonaInfo {
-  if (personaId && personaId in PERSONA_MAP) {
-    return PERSONA_MAP[personaId as BuiltInPersonaId];
+  const normalizedBuiltIn = normalizeBuiltInPersonaId(personaId);
+  if (normalizedBuiltIn) {
+    return PERSONA_MAP[normalizedBuiltIn];
   }
   const foundCustom = customAgents.find((a) => a.agentId === personaId);
   if (foundCustom) {
     return {
       id: foundCustom.agentId,
       name: foundCustom.name,
+      subtitle: foundCustom.specialty,
       tagline: `${foundCustom.specialty} · ${foundCustom.tagline}`,
       color: foundCustom.accentColor,
-      emoji: '🛠',
+      avatarPreset: foundCustom.avatarPreset ?? 'core',
       defaultGreeting: `${foundCustom.signaturePhrase} [Protocol: ${foundCustom.accountabilityProtocol}]`,
       isCustom: true,
       specialty: foundCustom.specialty,
@@ -404,6 +439,7 @@ export function buildCoachReply(params: {
   } = params;
   const lower = prompt.toLowerCase();
   const remaining = Math.max(0, todayTotal - todayCompleted);
+  const normalizedPersona = persona === 'zen' ? 'drift' : persona;
 
   const urgencySuffix =
     intensity >= 5
@@ -421,7 +457,7 @@ export function buildCoachReply(params: {
       if (unscheduledGoals.length === 0) {
         return `${customAgent.name} [${customAgent.coachingStyle}]: "${customAgent.signaturePhrase}" All active goals have calendar blocks (${todayCompleted}/${todayTotal} done today). ${protocolNote}${urgencySuffix}`;
       }
-      return `${customAgent.name} [${customAgent.specialty}]: "${ unscheduledGoals[0] }" (${unscheduledGoals.length} total) has zero calendar blocks. ${protocolNote} Lock a dedicated block on your grid now.${urgencySuffix}`;
+      return `${customAgent.name} [${customAgent.specialty}]: "${unscheduledGoals[0]}" (${unscheduledGoals.length} total) has zero calendar blocks. ${protocolNote} Lock a dedicated block on your grid now.${urgencySuffix}`;
     }
     if (lower.includes('agenda') || lower.includes('today') || lower.includes('workout') || lower.includes('schedule')) {
       const nextLine = nextSessionTitle
@@ -434,46 +470,46 @@ export function buildCoachReply(params: {
 
   if (lower.includes('goal') || lower.includes('drift') || lower.includes('unscheduled')) {
     if (unscheduledGoals.length === 0) {
-      if (persona === 'drill') return `All active goals have calendar coverage. ${todayCompleted}/${todayTotal} blocks executed today.${urgencySuffix}`;
-      if (persona === 'builder') return `Every active goal has a scheduled commit block. Focus on shipping ${nextSessionTitle || 'your next sprint'}.${urgencySuffix}`;
-      if (persona === 'zen') return `Your goals and calendar are aligned in harmony. Breathe and step into ${nextSessionTitle || 'your next focus session'}.`;
+      if (normalizedPersona === 'drill') return `Iron Rule confirms: all active goals have calendar coverage. ${todayCompleted}/${todayTotal} blocks executed today.${urgencySuffix}`;
+      if (normalizedPersona === 'builder') return `Every active goal has a scheduled commit block. Focus on shipping ${nextSessionTitle || 'your next sprint'}.${urgencySuffix}`;
+      if (normalizedPersona === 'drift') return `Zero drift detected. Your schedule is locked and ${todayCompleted}/${todayTotal} blocks are cleared. Do not lose momentum on ${nextSessionTitle || 'the next window'}.${urgencySuffix}`;
       return `Strong discipline — zero unscheduled goals right now. You are ${todayCompleted}/${todayTotal} on today's board.${urgencySuffix}`;
     }
     const firstDrift = unscheduledGoals[0];
-    if (persona === 'drill') {
+    if (normalizedPersona === 'drill') {
       return `${unscheduledGoals.length} goal(s) have ZERO calendar time, starting with "${firstDrift}". A goal without a block is wishful thinking. Put it on the grid.${urgencySuffix}`;
     }
-    if (persona === 'builder') {
+    if (normalizedPersona === 'builder') {
       return `Pipeline warning: "${firstDrift}" (${unscheduledGoals.length} total) has no time block allocated. Assign a 45m sprint on the Planner tab.${urgencySuffix}`;
     }
-    if (persona === 'zen') {
-      return `"${firstDrift}" is waiting quietly for space on your calendar. Give it one dedicated hour when your energy is clearest.`;
+    if (normalizedPersona === 'drift') {
+      return `I am not letting "${firstDrift}" slip. ${unscheduledGoals.length} active goal(s) have zero calendar blocks — lock a window on today's grid before you move on.${urgencySuffix}`;
     }
     return `You have ${unscheduledGoals.length} goal(s) needing calendar placement — "${firstDrift}" is top of the list. Let's assign a block before midday.${urgencySuffix}`;
   }
 
   if (lower.includes('agenda') || lower.includes('today') || lower.includes('schedule') || lower.includes('next')) {
     const nextLine = nextSessionTitle ? `Next up: "${nextSessionTitle}".` : 'No remaining blocks scheduled today.';
-    if (persona === 'drill') {
+    if (normalizedPersona === 'drill') {
       return `Status report: ${todayCompleted} completed, ${remaining} remaining today. ${nextLine}${urgencySuffix}`;
     }
-    if (persona === 'builder') {
+    if (normalizedPersona === 'builder') {
       return `Daily build status: ${todayCompleted}/${todayTotal} blocks shipped. ${nextLine}${urgencySuffix}`;
     }
-    if (persona === 'zen') {
-      return `You have completed ${todayCompleted} of ${todayTotal} sessions today. ${nextLine} Enter it with calm attention.`;
+    if (normalizedPersona === 'drift') {
+      return `Schedule check: ${todayCompleted} of ${todayTotal} blocks done, ${remaining} left. ${nextLine} No negotiation — lock in.${urgencySuffix}`;
     }
     return `Today's board sits at ${todayCompleted}/${todayTotal} completed (${remaining} left). ${nextLine}${urgencySuffix}`;
   }
 
-  if (persona === 'drill') {
+  if (normalizedPersona === 'drill') {
     return `Heard: "${prompt.slice(0, 70)}". You have ${remaining} open block(s) today and ${unscheduledGoals.length} unscheduled goal(s). Action cures hesitation.${urgencySuffix}`;
   }
-  if (persona === 'builder') {
+  if (normalizedPersona === 'builder') {
     return `Logged. Convert "${prompt.slice(0, 70)}" into a concrete 45-minute calendar block and ship the smallest working increment.${urgencySuffix}`;
   }
-  if (persona === 'zen') {
-    return `Acknowledged. Release distraction around "${prompt.slice(0, 60)}" and anchor your attention on ${nextSessionTitle || 'one meaningful block today'}.`;
+  if (normalizedPersona === 'drift') {
+    return `Noted: "${prompt.slice(0, 60)}". Excuses stall progress — stay locked on ${nextSessionTitle || 'your next scheduled block'} right now.${urgencySuffix}`;
   }
   return `Got it. With ${todayCompleted}/${todayTotal} blocks done today, keep momentum steady${nextSessionTitle ? ` starting with "${nextSessionTitle}"` : ''}.${urgencySuffix}`;
 }

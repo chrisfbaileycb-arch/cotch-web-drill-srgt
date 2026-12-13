@@ -7,10 +7,12 @@ import {
   type CustomAgentDoc,
 } from '@/contexts/FirebaseContext';
 import {
+  BUILTIN_PERSONA_IDS,
   CUSTOM_AGENT_COLORS,
   CUSTOM_AGENT_PRESETS,
   CUSTOM_AGENT_SPECIALTIES,
   CUSTOM_AGENT_STYLES,
+  CUSTOM_TIER_STANDARD_COPY,
   getTierSpec,
   INTENSITY_LABELS,
   LIFE_AREAS,
@@ -20,6 +22,7 @@ import {
   type BuiltInPersonaId,
   type CoachPersonaId,
   type CustomAgentAccentColor,
+  type CustomAgentAvatarPreset,
   type CustomAgentBlueprintPreset,
   type CustomAgentSpecialty,
   type CustomAgentStyle,
@@ -27,6 +30,7 @@ import {
   type LifeArea,
   type MembershipTier,
 } from '@/lib/membership';
+import { processUploadedPortraitFile } from '@/lib/ownerMode';
 import {
   Bell,
   BellRing,
@@ -35,6 +39,8 @@ import {
   Check,
   Clock,
   CreditCard,
+  ImagePlus,
+  KeyRound,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -43,11 +49,13 @@ import {
   Plus,
   Search,
   Send,
+  ShieldCheck,
   Smartphone,
   Target,
   Trash2,
   Volume2,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
   dispatchPocketBuzzNotification,
@@ -63,6 +71,7 @@ import {
   type PushPermissionState,
 } from '@/lib/pushNotifications';
 import {
+  AVATAR_PRESETS,
   CoachAvatar,
   CoachWaveformMeter,
   getCoachVisualIdentity,
@@ -107,13 +116,22 @@ export default function DashboardPage() {
     profile,
     account,
     customAgents,
+    customAvatarMap,
     goals,
     sessions,
     checkins,
     checkoutIntents,
     stripeStatus,
+    privateOwnerMode,
+    passphraseConfigured,
+    ownerAccessDeniedReason,
+    hasWorkspaceAccess,
+    isLocalWorkspaceMode,
+    entitlements,
     openCheckoutModal,
     signInWithGoogle,
+    unlockWithOwnerPassphrase,
+    startLocalPreviewSession,
     signOutUser,
     updateCoachSettings,
     saveCustomAgent,
@@ -138,6 +156,10 @@ export default function DashboardPage() {
   const todayStr = useMemo(() => getLocalDateString(), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
 
+  // Private Owner Mode passphrase gate state
+  const [ownerPassphraseInput, setOwnerPassphraseInput] = useState('');
+  const [verifyingPassphrase, setVerifyingPassphrase] = useState(false);
+
   // Forms & interactive filters
   const [showNewSessionForm, setShowNewSessionForm] = useState(false);
   const [sessionTitle, setSessionTitle] = useState('');
@@ -156,7 +178,7 @@ export default function DashboardPage() {
   const [goalSearch, setGoalSearch] = useState('');
   const [goalAreaFilter, setGoalAreaFilter] = useState<'All' | LifeArea>('All');
 
-  // Build-Your-Own Agent Studio State (4 dedicated slots on $10/mo · $100/yr Max tier)
+  // Build-Your-Own Agent Studio State (4 Custom Coach Slots (8 Total Coaches))
   const [selectedSlot, setSelectedSlot] = useState<number>(1);
   const [agentName, setAgentName] = useState(CUSTOM_AGENT_PRESETS[0].name);
   const [agentSpecialty, setAgentSpecialty] = useState<CustomAgentSpecialty>(
@@ -176,13 +198,21 @@ export default function DashboardPage() {
   const [agentIntensity, setAgentIntensity] = useState<number>(
     CUSTOM_AGENT_PRESETS[0].defaultIntensity
   );
+  const [agentAvatarPreset, setAgentAvatarPreset] = useState<CustomAgentAvatarPreset>(
+    CUSTOM_AGENT_PRESETS[0].avatarPreset
+  );
+  const [agentCustomPortrait, setAgentCustomPortrait] = useState<string | null>(null);
+  const [portraitError, setPortraitError] = useState<string | null>(null);
   const [savingAgent, setSavingAgent] = useState(false);
 
   const [coachInput, setCoachInput] = useState('');
   const [isListening, setIsListening] = useState(false);
+  const [isSpeakingBriefing, setIsSpeakingBriefing] = useState(false);
+  const [isBuzzingAvatar, setIsBuzzingAvatar] = useState(false);
   const [speechEnabled, setSpeechEnabled] = useState(true);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
+  const [armedBuzzSessionId, setArmedBuzzSessionId] = useState<string | null>(null);
   const [billingCycleView, setBillingCycleView] = useState<'monthly' | 'annual'>('annual');
 
   // Pocket Buzz & Web Push Notification Loop State
@@ -198,23 +228,50 @@ export default function DashboardPage() {
   const firedSessionBuzzesRef = useRef<Set<string>>(new Set());
 
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const portraitInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Allow non-owner local preview via ?autostart=1 for instant demo/testing
+  useEffect(() => {
+    if (
+      authReady &&
+      !privateOwnerMode &&
+      !hasWorkspaceAccess &&
+      searchParams.get('autostart') === '1'
+    ) {
+      startLocalPreviewSession();
+    }
+  }, [authReady, privateOwnerMode, hasWorkspaceAccess, searchParams, startLocalPreviewSession]);
 
   useEffect(() => {
     const tabParam = searchParams.get('tab') as WorkspaceTab | null;
     if (tabParam && VALID_TABS.includes(tabParam)) {
-      setActiveTab(tabParam);
+      if (entitlements.bypassBilling && tabParam === 'membership') {
+        setActiveTab('today');
+      } else {
+        setActiveTab(tabParam);
+      }
     }
     const checkoutParam = searchParams.get('checkout');
-    if (checkoutParam === 'success') {
+    if (checkoutParam === 'success' && !entitlements.bypassBilling) {
       setStatusBanner('Stripe checkout completed! Your membership status is synced.');
-    } else if (checkoutParam === 'canceled') {
+    } else if (checkoutParam === 'canceled' && !entitlements.bypassBilling) {
       setStatusBanner('Checkout was canceled — your existing membership remains unchanged.');
     }
-  }, [searchParams]);
+  }, [searchParams, entitlements.bypassBilling]);
+
+  // Redirect away from Membership tab when Private Owner Mode bypasses billing
+  useEffect(() => {
+    if (entitlements.bypassBilling && activeTab === 'membership') {
+      setActiveTab('today');
+    }
+  }, [entitlements.bypassBilling, activeTab]);
 
   // Synchronize Agent Studio form fields when user clicks between Slot 1..4
   useEffect(() => {
     const existing = customAgents.find((a) => a.slotIndex === selectedSlot);
+    const slotAgentId = `custom_slot_${selectedSlot}`;
+    const storedPortrait = customAvatarMap[slotAgentId] || null;
+    setPortraitError(null);
     if (existing) {
       setAgentName(existing.name);
       setAgentSpecialty(existing.specialty);
@@ -224,6 +281,8 @@ export default function DashboardPage() {
       setAgentPhrase(existing.signaturePhrase);
       setAgentColor(existing.accentColor);
       setAgentIntensity(existing.defaultIntensity);
+      setAgentAvatarPreset(existing.avatarPreset ?? (storedPortrait ? 'custom' : 'core'));
+      setAgentCustomPortrait(storedPortrait);
     } else {
       const preset = CUSTOM_AGENT_PRESETS[(selectedSlot - 1) % CUSTOM_AGENT_PRESETS.length];
       setAgentName(preset.name);
@@ -234,8 +293,10 @@ export default function DashboardPage() {
       setAgentPhrase(preset.signaturePhrase);
       setAgentColor(preset.accentColor);
       setAgentIntensity(preset.defaultIntensity);
+      setAgentAvatarPreset(storedPortrait ? 'custom' : preset.avatarPreset);
+      setAgentCustomPortrait(storedPortrait);
     }
-  }, [selectedSlot, customAgents]);
+  }, [selectedSlot, customAgents, customAvatarMap]);
 
   const applyBlueprintPreset = (preset: CustomAgentBlueprintPreset) => {
     setAgentName(preset.name);
@@ -246,21 +307,45 @@ export default function DashboardPage() {
     setAgentPhrase(preset.signaturePhrase);
     setAgentColor(preset.accentColor);
     setAgentIntensity(preset.defaultIntensity);
+    setAgentAvatarPreset(preset.avatarPreset);
+    setAgentCustomPortrait(null);
+    setPortraitError(null);
+  };
+
+  const handlePortraitFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPortraitError(null);
+    try {
+      const encoded = await processUploadedPortraitFile(file);
+      setAgentCustomPortrait(encoded);
+      setAgentAvatarPreset('custom');
+    } catch (err) {
+      setPortraitError(err instanceof Error ? err.message : 'Unable to process image file.');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const switchTab = (tab: WorkspaceTab) => {
+    if (entitlements.bypassBilling && tab === 'membership') {
+      setActiveTab('today');
+      setSearchParams({ tab: 'today' });
+      return;
+    }
     setActiveTab(tab);
     setSearchParams({ tab });
   };
 
-  const currentTier: MembershipTier = account?.tier ?? 'starter';
+  const currentTier: MembershipTier = entitlements.effectiveTier;
   const tierSpec = getTierSpec(currentTier);
-  const isMaxTier = currentTier === 'max';
+  const isMaxTier = entitlements.maxCustomAgents > 0;
   const activePersonaId: CoachPersonaId = profile?.selectedPersona ?? 'core';
   const activePersona = useMemo(
     () => resolvePersonaInfo(activePersonaId, customAgents),
     [activePersonaId, customAgents]
   );
+  const activeCustomAvatarUrl = customAvatarMap[activePersonaId] || null;
   const activeIntensity = profile?.intensityLevel ?? 2;
   const activeCoachIdentity = useMemo(
     () =>
@@ -272,6 +357,7 @@ export default function DashboardPage() {
       ),
     [activePersonaId, activePersona.color, activePersona.specialty, customAgents]
   );
+  const workspaceUid = user?.uid || profile?.uid || 'local_workspace';
 
   const todaySessions = useMemo(
     () => sessions.filter((s) => s.scheduledDate === todayStr),
@@ -304,7 +390,7 @@ export default function DashboardPage() {
   }, [goals, goalAreaFilter, goalSearch]);
 
   const handleSelectBuiltInPersona = async (personaId: BuiltInPersonaId) => {
-    if (!tierSpec.allowedPersonas.includes(personaId)) {
+    if (!entitlements.allowedPersonas.includes(personaId)) {
       openCheckoutModal('pro', 'annual');
       return;
     }
@@ -323,7 +409,7 @@ export default function DashboardPage() {
   };
 
   const handleSelectIntensity = async (lvl: number) => {
-    if (lvl > tierSpec.maxIntensityLevel) {
+    if (lvl > entitlements.maxIntensityLevel) {
       openCheckoutModal(lvl === 5 ? 'max' : 'pro', 'annual');
       return;
     }
@@ -348,9 +434,11 @@ export default function DashboardPage() {
         signaturePhrase: agentPhrase,
         accentColor: agentColor,
         defaultIntensity: agentIntensity,
+        avatarPreset: agentCustomPortrait ? 'custom' : agentAvatarPreset,
+        customAvatarDataUrl: agentCustomPortrait,
       });
       setStatusBanner(
-        `Custom Coach Slot #${selectedSlot} ("${agentName}") saved to Firebase and activated as your live coach.`
+        `Custom Coach Slot #${selectedSlot} ("${agentName}") saved and activated as your live 3D coach.`
       );
     } catch (err) {
       setStatusBanner(err instanceof Error ? err.message : 'Unable to save custom agent');
@@ -392,15 +480,25 @@ export default function DashboardPage() {
     setShowNewSessionForm(false);
   };
 
+  const pulseAvatarRing = (durationMs = 1800) => {
+    setIsBuzzingAvatar(true);
+    window.setTimeout(() => setIsBuzzingAvatar(false), durationMs);
+  };
+
   const speakText = (text: string) => {
+    pulseAvatarRing(1800);
     if (!speechEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = activePersonaId === 'drill' ? 1.12 : activePersonaId === 'zen' ? 0.92 : 1.02;
+      utterance.rate = activePersonaId === 'drill' ? 1.12 : activePersonaId === 'drift' ? 1.06 : 1.02;
+      utterance.onstart = () => setIsSpeakingBriefing(true);
+      utterance.onend = () => setIsSpeakingBriefing(false);
+      utterance.onerror = () => setIsSpeakingBriefing(false);
+      setIsSpeakingBriefing(true);
       window.speechSynthesis.speak(utterance);
     } catch {
-      // Ignore browser speech synthesis errors
+      setIsSpeakingBriefing(false);
     }
   };
 
@@ -412,9 +510,10 @@ export default function DashboardPage() {
       speakText(rec.coachReply);
     }
     if (pocketPrefs.pushEnabled) {
+      pulseAvatarRing(1800);
       const receipt = await dispatchPocketBuzzNotification(
         {
-          userId: user?.uid || 'anonymous',
+          userId: workspaceUid,
           title: `${activePersona.name} · L${activeIntensity} Dispatch`,
           body: rec.coachReply,
           personaId: activePersonaId,
@@ -465,10 +564,10 @@ export default function DashboardPage() {
 
   // Sync today's scheduled sessions with Service Worker timers
   useEffect(() => {
-    if (!user) return;
+    if (!hasWorkspaceAccess) return;
     void syncScheduledSessionBuzzesWithSW({
       enabled: pocketPrefs.pushEnabled && pocketPrefs.sessionStartAlerts,
-      userId: user.uid,
+      userId: workspaceUid,
       todayStr,
       sessions: todaySessions.map((s) => ({
         sessionId: s.sessionId,
@@ -483,7 +582,8 @@ export default function DashboardPage() {
       intensityLevel: activeIntensity,
     }).then((count) => setSwArmedCount(count));
   }, [
-    user,
+    hasWorkspaceAccess,
+    workspaceUid,
     todayStr,
     todaySessions,
     pocketPrefs.pushEnabled,
@@ -495,7 +595,7 @@ export default function DashboardPage() {
 
   // Automatic current-hour session start pocket alert loop
   useEffect(() => {
-    if (!user || !pocketPrefs.pushEnabled || !pocketPrefs.sessionStartAlerts) return;
+    if (!hasWorkspaceAccess || !pocketPrefs.pushEnabled || !pocketPrefs.sessionStartAlerts) return;
 
     const checkCurrentHourBlocks = async () => {
       const currentHour = new Date().getHours();
@@ -506,9 +606,10 @@ export default function DashboardPage() {
           !firedSessionBuzzesRef.current.has(sess.sessionId)
         ) {
           firedSessionBuzzesRef.current.add(sess.sessionId);
+          pulseAvatarRing(2000);
           const receipt = await dispatchPocketBuzzNotification(
             {
-              userId: user.uid,
+              userId: workspaceUid,
               title: `${activePersona.name} · Block Active Now (${formatHour(sess.startHour)})`,
               body: `"${sess.title}" is scheduled for this hour. Stay locked in or mark complete when done.`,
               personaId: activePersonaId,
@@ -531,7 +632,8 @@ export default function DashboardPage() {
 
     return () => window.clearInterval(intervalId);
   }, [
-    user,
+    hasWorkspaceAccess,
+    workspaceUid,
     todaySessions,
     pocketPrefs,
     activePersona.name,
@@ -540,11 +642,12 @@ export default function DashboardPage() {
   ]);
 
   const handleEnablePocketPush = async () => {
-    if (!user) return;
+    if (!hasWorkspaceAccess) return;
     setSendingBuzz(true);
+    pulseAvatarRing(2000);
     try {
       const res = await enablePocketPushSubscription({
-        userId: user.uid,
+        userId: workspaceUid,
         personaId: activePersonaId,
         intensityLevel: activeIntensity,
       });
@@ -558,7 +661,7 @@ export default function DashboardPage() {
 
       const receipt = await dispatchPocketBuzzNotification(
         {
-          userId: user.uid,
+          userId: workspaceUid,
           title: `${activePersona.name} · Pocket Buzz Armed (L${activeIntensity})`,
           body: `${activePersona.defaultGreeting} Pocket push notifications and intensity-calibrated vibration are now active.`,
           personaId: activePersonaId,
@@ -589,19 +692,24 @@ export default function DashboardPage() {
   };
 
   const handleTriggerPocketBuzzTest = async (
-    kind: 'manual_test' | 'drift_alert' | 'session_start' = 'manual_test'
+    kind: 'manual_test' | 'drift_alert' | 'session_start' = 'manual_test',
+    targetSessionOverride?: CoachingSessionDoc
   ) => {
-    if (!user) return;
+    if (!hasWorkspaceAccess) return;
     setSendingBuzz(true);
+    pulseAvatarRing(2000);
     try {
-      const nextSession = todaySessions.find((s) => s.status !== 'completed');
+      const nextSession =
+        targetSessionOverride ||
+        todaySessions.find((s) => s.sessionId === armedBuzzSessionId && s.status !== 'completed') ||
+        todaySessions.find((s) => s.status !== 'completed');
       const driftGoal = unscheduledActiveGoals[0];
 
       const title =
         kind === 'drift_alert' && driftGoal
           ? `${activePersona.name} · Drift Alert (L${activeIntensity})`
           : kind === 'session_start' && nextSession
-          ? `${activePersona.name} · Block Starting (${formatHour(nextSession.startHour)})`
+          ? `${activePersona.name} · Block Armed Now (${formatHour(nextSession.startHour)})`
           : `${activePersona.name} · L${activeIntensity} Pocket Check-In`;
 
       const body =
@@ -616,7 +724,7 @@ export default function DashboardPage() {
 
       const receipt = await dispatchPocketBuzzNotification(
         {
-          userId: user.uid,
+          userId: workspaceUid,
           title,
           body,
           personaId: activePersonaId,
@@ -638,7 +746,7 @@ export default function DashboardPage() {
   };
 
   const handleToggleVoiceCapture = () => {
-    if (!tierSpec.voiceCoachingIncluded) {
+    if (!entitlements.voiceCoachingIncluded) {
       openCheckoutModal('max', 'annual');
       return;
     }
@@ -693,78 +801,157 @@ export default function DashboardPage() {
   const handleSeedStarter = async () => {
     setSeeding(true);
     try {
-      await seedStarterWorkspace();
-      setStatusBanner('Sample goals and today’s coaching blocks added to your Firebase workspace.');
+      const result = await seedStarterWorkspace();
+      setSelectedDate(todayStr);
+      if (result) {
+        setArmedBuzzSessionId(result.armedSessionId);
+        const armedPrefs: PocketBuzzPreferences = {
+          ...pocketPrefs,
+          pushEnabled: true,
+          sessionStartAlerts: true,
+        };
+        setPocketPrefs(armedPrefs);
+        savePocketBuzzPreferences(armedPrefs);
+        setStatusBanner(
+          `Populated ${result.seededGoalCount} sample goals & ${result.seededSessionCount} time blocks on today's schedule. "${result.armedSessionTitle}" (${formatHour(result.armedStartHour)}) is armed for an immediate Pocket Buzz test.`
+        );
+      }
     } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : 'Failed to seed sample items');
+      setStatusBanner(err instanceof Error ? err.message : 'Failed to populate sample schedule');
     } finally {
       setSeeding(false);
     }
   };
 
+  const handleOwnerPassphraseSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVerifyingPassphrase(true);
+    try {
+      const ok = await unlockWithOwnerPassphrase(ownerPassphraseInput);
+      if (ok) {
+        setOwnerPassphraseInput('');
+      }
+    } finally {
+      setVerifyingPassphrase(false);
+    }
+  };
+
   if (!authReady || dataLoading) {
     return (
-      <div className="min-h-screen bg-[#0c0c14] text-white flex items-center justify-center p-8">
+      <div className="min-h-screen bg-[#0B0B0D] text-white flex items-center justify-center p-8">
         <div className="w-full max-w-4xl space-y-4">
-          <div className="h-10 w-56 bg-[#141420] rounded-xl animate-pulse" />
+          <div className="h-10 w-56 bg-[#141417] rounded-xl animate-pulse" />
           <div className="grid sm:grid-cols-3 gap-4">
-            <div className="h-28 bg-[#141420] rounded-xl animate-pulse" />
-            <div className="h-28 bg-[#141420] rounded-xl animate-pulse" />
-            <div className="h-28 bg-[#141420] rounded-xl animate-pulse" />
+            <div className="h-28 bg-[#141417] rounded-xl animate-pulse" />
+            <div className="h-28 bg-[#141417] rounded-xl animate-pulse" />
+            <div className="h-28 bg-[#141417] rounded-xl animate-pulse" />
           </div>
-          <div className="h-64 bg-[#141420] rounded-xl animate-pulse" />
+          <div className="h-64 bg-[#141417] rounded-xl animate-pulse" />
         </div>
       </div>
     );
   }
 
-  if (!user) {
+  if (!hasWorkspaceAccess) {
     return (
-      <div className="min-h-screen bg-[#0c0c14] text-white flex flex-col">
+      <div className="min-h-screen bg-[#0B0B0D] text-white flex flex-col">
         <header className="flex items-center justify-between gap-8 px-6 py-4 border-b border-white/10">
           <Link to="/" className="text-lg font-black tracking-tight text-white whitespace-nowrap shrink-0">
             HEY<span className="text-amber-400">COACH</span>
           </Link>
-          <Link
-            to="/"
-            className="px-4 py-2 rounded-lg border border-white/15 text-xs font-semibold text-gray-300 hover:text-white transition-colors whitespace-nowrap shrink-0"
-          >
-            Back to Overview
-          </Link>
+          <div className="flex items-center gap-3">
+            {privateOwnerMode && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-xs font-bold text-emerald-300">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Private Owner Instance
+              </span>
+            )}
+            <Link
+              to="/"
+              className="px-4 py-2 rounded-lg border border-white/15 text-xs font-semibold text-gray-300 hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              Back to Overview
+            </Link>
+          </div>
         </header>
 
         <main className="flex-1 flex items-center justify-center p-6">
-          <div className="max-w-md w-full rounded-2xl bg-[#141420] border border-white/10 p-8 space-y-6">
-            <div className="space-y-2">
-              <p className="text-xs text-amber-400 font-semibold">Firebase Authenticated Workspace</p>
-              <h1 className="text-3xl font-black text-white" style={{ textWrap: 'balance' }}>
-                Sign in to launch your AI Coach
-              </h1>
-              <p className="text-sm text-gray-400 leading-relaxed">
-                Sync your goals, 7-day calendar blocks, standard coach personas ($5/mo), or build 4 of your own custom AI Coach Agents ($10/mo · $100/yr Save $20).
-              </p>
+          <div className="max-w-md w-full rounded-2xl bg-[#141417] border border-amber-500/30 p-8 space-y-6 shadow-2xl">
+            <div className="flex items-center gap-4">
+              <CoachAvatar personaId="drift" avatarPreset="drift" size="lg" variant="card" active />
+              <div className="space-y-1">
+                <p className="text-xs text-amber-400 font-bold uppercase tracking-wider">
+                  {privateOwnerMode ? 'Private Owner Instance' : 'Firebase Authenticated Workspace'}
+                </p>
+                <h1 className="text-2xl font-black text-white leading-tight" style={{ textWrap: 'balance' }}>
+                  {privateOwnerMode ? 'Owner Authentication Required' : 'Sign in to launch your AI Coach'}
+                </h1>
+              </div>
             </div>
 
-            {authError && (
-              <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">
-                {authError}
+            <p className="text-sm text-gray-400 leading-relaxed">
+              {privateOwnerMode
+                ? 'Public sign-ups and billing flows are disabled on this deployment. Sign in with your allowlisted Google account or enter the owner passphrase to unlock all 8 coaches, all 5 intensity levels, and the Pocket Buzz loop.'
+                : `Sync your goals, 7-day calendar blocks, 4 built-in 3D coaches ($5/mo), or unlock ${CUSTOM_TIER_STANDARD_COPY} ($10/mo · $100/yr Save $20).`}
+            </p>
+
+            {(ownerAccessDeniedReason || authError) && (
+              <p className="text-xs text-red-300 bg-red-500/15 border border-red-500/40 rounded-lg px-3.5 py-2.5 leading-relaxed">
+                {ownerAccessDeniedReason || authError}
               </p>
             )}
 
             <button
               onClick={() => void signInWithGoogle()}
-              className="w-full py-3.5 px-4 rounded-xl bg-amber-400 text-[#0c0c14] font-black text-sm hover:brightness-110 transition-all"
+              className="w-full py-3.5 px-4 rounded-xl bg-amber-400 text-[#0B0B0D] font-black text-sm hover:brightness-110 transition-all"
             >
-              Continue with Google
+              {privateOwnerMode ? 'Continue with Owner Google Account' : 'Continue with Google'}
             </button>
 
-            <div className="border-t border-white/10 pt-4 text-xs text-gray-400 flex items-center justify-between tabular-nums">
-              <span>Starter $0</span>
-              <span>·</span>
-              <span>Pro $5 (4 Coaches)</span>
-              <span>·</span>
-              <span className="text-amber-300 font-semibold">Max $10 (+4 Custom Agents)</span>
-            </div>
+            {privateOwnerMode && passphraseConfigured && (
+              <form onSubmit={(e) => void handleOwnerPassphraseSubmit(e)} className="space-y-3 pt-4 border-t border-white/10">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-gray-300">
+                  <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Or Unlock with Owner Passphrase</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={ownerPassphraseInput}
+                    onChange={(e) => setOwnerPassphraseInput(e.target.value)}
+                    placeholder="Enter owner passphrase…"
+                    className="flex-1 px-3 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-400"
+                  />
+                  <button
+                    type="submit"
+                    disabled={verifyingPassphrase}
+                    className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-xs font-bold text-white disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {verifyingPassphrase ? 'Checking…' : 'Unlock'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {!privateOwnerMode && (
+              <div className="space-y-4">
+                <button
+                  type="button"
+                  onClick={startLocalPreviewSession}
+                  className="w-full py-2.5 px-4 rounded-xl border border-white/15 bg-white/[0.03] hover:border-amber-400/60 text-xs font-bold text-gray-200 hover:text-white transition-colors"
+                >
+                  Preview Workspace (Local Demo)
+                </button>
+                <div className="border-t border-white/10 pt-4 text-xs text-gray-400 flex items-center justify-between tabular-nums">
+                  <span>Starter $0</span>
+                  <span>·</span>
+                  <span>Pro $5</span>
+                  <span>·</span>
+                  <span className="text-amber-300 font-semibold">{CUSTOM_TIER_STANDARD_COPY}</span>
+                </div>
+              </div>
+            )}
           </div>
         </main>
       </div>
@@ -775,16 +962,18 @@ export default function DashboardPage() {
     { id: 'today', label: 'Today', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'planner', label: 'Calendar Planner', icon: <Calendar className="w-4 h-4" /> },
     { id: 'goals', label: 'Goals', icon: <Target className="w-4 h-4" /> },
-    { id: 'studio', label: 'Agent Studio (4 Slots)', icon: <Bot className="w-4 h-4" /> },
+    { id: 'studio', label: 'Agent Studio', icon: <Bot className="w-4 h-4" /> },
     { id: 'coach', label: 'Voice & Check-In', icon: <Mic className="w-4 h-4" /> },
-    { id: 'membership', label: 'Membership', icon: <CreditCard className="w-4 h-4" /> },
+    ...(!entitlements.bypassBilling
+      ? [{ id: 'membership' as const, label: 'Membership', icon: <CreditCard className="w-4 h-4" /> }]
+      : []),
   ];
 
   const tabTitles: Record<WorkspaceTab, string> = {
     today: 'Today Agenda',
     planner: 'Calendar Planner',
     goals: 'Accountability Goals',
-    studio: 'Build-Your-Own Agent Studio (4 Custom Slots)',
+    studio: `Agent Studio · ${CUSTOM_TIER_STANDARD_COPY}`,
     coach: 'Voice & Coach Dispatch',
     membership: 'Membership & Billing',
   };
@@ -794,17 +983,24 @@ export default function DashboardPage() {
   return (
     <div className="min-h-screen bg-[#0c0c14] text-white flex flex-col lg:flex-row">
       {/* Left Sidebar (264px on desktop) */}
-      <aside className="w-full lg:w-64 lg:min-h-screen bg-[#10101a] border-b lg:border-b-0 lg:border-r border-white/10 flex flex-col shrink-0">
-        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+      <aside className="w-full lg:w-64 lg:min-h-screen bg-[#101014] border-b lg:border-b-0 lg:border-r border-white/10 flex flex-col shrink-0">
+        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-2">
           <Link to="/" className="text-lg font-black tracking-tight text-white whitespace-nowrap">
             HEY<span className="text-amber-400">COACH</span>
           </Link>
-          <button
-            onClick={() => switchTab('membership')}
-            className="text-xs font-bold text-amber-400 hover:underline whitespace-nowrap"
-          >
-            {currentTier === 'max' ? 'Max · 8 Agents' : currentTier === 'pro' ? 'Pro · 4 Coaches' : 'Starter'}
-          </button>
+          {entitlements.bypassBilling ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-bold text-emerald-300 whitespace-nowrap">
+              <ShieldCheck className="w-3 h-3" />
+              Private Owner
+            </span>
+          ) : (
+            <button
+              onClick={() => switchTab('membership')}
+              className="text-xs font-bold text-amber-400 hover:underline whitespace-nowrap"
+            >
+              {currentTier === 'max' ? 'Max · 8 Coaches' : currentTier === 'pro' ? 'Pro · 4 Coaches' : 'Starter'}
+            </button>
+          )}
         </div>
 
         {/* Navigation */}
@@ -817,7 +1013,7 @@ export default function DashboardPage() {
                 onClick={() => switchTab(item.id)}
                 className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-amber-400 text-[#0c0c14]'
+                    ? 'bg-amber-400 text-[#0B0B0D]'
                     : 'text-gray-400 hover:text-white hover:bg-white/5'
                 }`}
               >
@@ -828,47 +1024,65 @@ export default function DashboardPage() {
           })}
         </nav>
 
-        {/* Active Coach Roster (4 Standard + 4 Build-Your-Own Custom Slots) */}
+        {/* Active Coach Roster (4 Built-In 3D + 4 Custom Coach Slots) */}
         <div className="hidden lg:block p-4 mt-1 border-t border-white/10 space-y-4">
           <div>
             <div className="flex items-center justify-between text-xs text-gray-400 mb-2">
-              <span>Standard Coaches ($5)</span>
-              <span style={{ color: activePersona.color }} className="font-semibold truncate max-w-[110px]">
+              <span>{entitlements.bypassBilling ? 'Built-In 3D Coaches' : 'Built-In Coaches ($5)'}</span>
+              <span style={{ color: activePersona.color }} className="font-semibold truncate max-w-[100px]">
                 {activePersona.name}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-1.5">
-              {(Object.keys(PERSONA_MAP) as BuiltInPersonaId[]).map((pid) => {
+              {BUILTIN_PERSONA_IDS.map((pid) => {
                 const p = PERSONA_MAP[pid];
-                const allowed = tierSpec.allowedPersonas.includes(pid);
+                const allowed = entitlements.allowedPersonas.includes(pid);
                 const selected = activePersonaId === pid;
+                const compactLabel =
+                  pid === 'core'
+                    ? 'Core'
+                    : pid === 'drift'
+                    ? 'Drift'
+                    : pid === 'drill'
+                    ? 'Iron Rule'
+                    : 'Builder';
                 return (
                   <button
                     key={pid}
+                    title={`${p.name}${!allowed ? ' ($5 Pro)' : ''}`}
                     onClick={() => void handleSelectBuiltInPersona(pid)}
-                    className={`p-2 rounded-xl text-xs font-semibold border text-left transition-all flex items-center gap-2 min-w-0 ${
+                    className={`px-2 py-1.5 rounded-xl text-[11px] font-bold border text-left transition-all flex items-center gap-1.5 min-w-0 ${
                       selected
                         ? 'bg-white/10 text-white'
-                        : 'bg-[#0c0c14]/60 border-white/10 text-gray-400 hover:text-white'
+                        : 'bg-[#0B0B0D]/60 border-white/10 text-gray-300 hover:text-white'
                     }`}
                     style={{
-                      borderColor: selected ? p.color : undefined,
+                      borderColor: selected ? '#F59E0B' : undefined,
                     }}
                   >
-                    <CoachAvatar personaId={pid} accentColor={p.color} size="sm" active={selected} className="w-7 h-7 rounded-lg" />
-                    <span className="truncate">
-                      {p.name.split(' ')[0]} {!allowed ? '· $5' : ''}
-                    </span>
+                    <CoachAvatar
+                      personaId={pid}
+                      avatarPreset={pid}
+                      accentColor={p.color}
+                      size="sm"
+                      active={selected}
+                      interactive={false}
+                      className="w-6 h-6"
+                    />
+                    <span className="truncate flex-1">{compactLabel}</span>
+                    {!allowed && (
+                      <Lock className="w-2.5 h-2.5 text-amber-400/85 shrink-0" aria-label="Pro tier" />
+                    )}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* 4 Custom Build-Your-Own Agent Slots ($10 Max Tier) */}
+          {/* 4 Custom Coach Slots (8 Total Coaches) */}
           <div>
             <div className="flex items-center justify-between text-xs text-gray-400 mb-2 tabular-nums">
-              <span>Custom Agents ($10)</span>
+              <span>{entitlements.bypassBilling ? 'Custom Slots' : 'Custom Slots ($10)'}</span>
               <button
                 onClick={() => switchTab('studio')}
                 className="text-amber-400 hover:underline font-semibold"
@@ -906,11 +1120,13 @@ export default function DashboardPage() {
                       <>
                         <CoachAvatar
                           personaId={agent.agentId}
+                          avatarPreset={agent.avatarPreset}
+                          customAvatarUrl={customAvatarMap[agent.agentId] || null}
                           specialty={agent.specialty}
                           accentColor={agent.accentColor}
                           size="sm"
                           active={isSelected}
-                          className="w-7 h-7 rounded-lg"
+                          className="w-7 h-7"
                         />
                         <span className="truncate">{agent.name}</span>
                       </>
@@ -932,7 +1148,7 @@ export default function DashboardPage() {
             </div>
             <div className="grid grid-cols-5 gap-1 tabular-nums">
               {[1, 2, 3, 4, 5].map((lvl) => {
-                const locked = lvl > tierSpec.maxIntensityLevel;
+                const locked = lvl > entitlements.maxIntensityLevel;
                 const selected = activeIntensity === lvl;
                 return (
                   <button
@@ -945,7 +1161,7 @@ export default function DashboardPage() {
                     }
                     className={`py-1.5 rounded-lg text-xs font-bold border transition-colors ${
                       selected
-                        ? 'bg-amber-400 text-[#0c0c14] border-amber-400'
+                        ? 'bg-amber-400 text-[#0B0B0D] border-amber-400'
                         : locked
                         ? 'border-white/5 text-gray-600 hover:border-white/20'
                         : 'border-white/10 text-gray-300 hover:border-white/30'
@@ -963,10 +1179,12 @@ export default function DashboardPage() {
         <div className="hidden lg:flex mt-auto p-4 border-t border-white/10 items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-xs font-bold text-white truncate">
-              {profile?.displayName || user.displayName || 'Member'}
+              {profile?.displayName || user?.displayName || (isLocalWorkspaceMode ? 'Local Workspace' : 'Member')}
             </div>
             <div className="text-[11px] text-gray-500 truncate">
-              {account?.email || user.email}
+              {entitlements.bypassBilling
+                ? 'Private Owner Instance'
+                : account?.email || user?.email || 'Local Preview Session'}
             </div>
           </div>
           <button
@@ -1237,22 +1455,26 @@ export default function DashboardPage() {
           {/* TODAY TAB */}
           {activeTab === 'today' && (
             <>
-              {/* Individualized Coach Dossier & Briefing Hero Banner */}
+              {/* Individualized 3D Coach Dossier & Briefing Hero Banner */}
               <section
                 className="rounded-3xl p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6 transition-all duration-300 relative overflow-hidden"
                 style={{
                   background: activeCoachIdentity.surfaceGradient,
-                  border: `2px solid ${activePersona.color}70`,
+                  border: `2px solid rgba(245, 158, 11, 0.55)`,
                   boxShadow: `0 20px 50px -20px ${activePersona.color}40`,
                 }}
               >
                 <div className="flex flex-col sm:flex-row items-start gap-5 max-w-3xl">
                   <CoachAvatar
                     personaId={activePersonaId}
+                    avatarPreset={activePersona.avatarPreset}
+                    customAvatarUrl={activeCustomAvatarUrl}
                     specialty={activePersona.specialty}
                     accentColor={activePersona.color}
-                    size="xl"
+                    size="stage"
+                    variant="card"
                     active
+                    speaking={isSpeakingBriefing || isBuzzingAvatar}
                   />
                   <div className="space-y-2">
                     <div className="text-xs text-gray-300 flex flex-wrap items-center gap-2">
@@ -1290,7 +1512,7 @@ export default function DashboardPage() {
                         ? `${unscheduledActiveGoals.length} active goal(s) still lack calendar blocks — "${unscheduledActiveGoals[0].title}" needs a slot today.`
                         : todaySessions.length > 0
                         ? `You have ${todaySessions.length} execution block(s) on today's grid (${todayCompleted} completed).`
-                        : 'Your calendar is wide open today. Lock your first execution block onto the grid now.'}
+                        : 'Your calendar is wide open today. Populate sample goals or lock your first execution block onto the grid.'}
                     </p>
                     <div className="pt-1 flex flex-wrap items-center gap-3">
                       <button
@@ -1305,7 +1527,11 @@ export default function DashboardPage() {
                       >
                         <Volume2 className="w-3.5 h-3.5" />
                         <span>Speak Coach Briefing</span>
-                        <CoachWaveformMeter color={activePersona.color} active bars={8} />
+                        <CoachWaveformMeter
+                          color={activePersona.color}
+                          active={isSpeakingBriefing || isBuzzingAvatar}
+                          bars={8}
+                        />
                       </button>
                       <button
                         type="button"
@@ -1329,7 +1555,7 @@ export default function DashboardPage() {
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs text-gray-400">Custom Agents</div>
+                    <div className="text-xs text-gray-400">Custom Slots</div>
                     <div className="text-3xl font-black text-white">
                       {customAgents.length}/4
                     </div>
@@ -1337,36 +1563,73 @@ export default function DashboardPage() {
                 </div>
               </section>
 
-              {/* Empty Workspace Quick Seeder */}
+              {/* One-Click Empty-State Sample Onboarding */}
               {goals.length === 0 && sessions.length === 0 && (
-                <section className="rounded-2xl bg-[#141420] border border-dashed border-white/20 p-8 text-center space-y-4">
+                <section className="rounded-2xl bg-[#141417] border border-dashed border-amber-500/35 p-8 text-center space-y-4">
                   <h3 className="text-xl font-black text-white">
-                    Your Firebase Coaching Workspace Is Ready
+                    Ready to Launch Today’s Accountability Loop
                   </h3>
-                  <p className="text-sm text-gray-400 max-w-lg mx-auto">
-                    Start from scratch with your own goals and time blocks, populate sample goals, or open the Agent Studio to build up to 4 custom AI accountability coaches.
+                  <p className="text-sm text-gray-400 max-w-xl mx-auto">
+                    Inject 3 realistic sample goals (Physical Discipline, Execution Focus, and Recovery) plus their scheduled blocks on today’s 7-day Calendar Planner — with one block immediately armed for a live Pocket Buzz test.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-3">
                     <button
                       onClick={() => void handleSeedStarter()}
                       disabled={seeding}
-                      className="px-5 py-2.5 rounded-xl bg-amber-400 text-[#0c0c14] text-xs font-black hover:brightness-110 transition-all disabled:opacity-50"
+                      className="px-5 py-2.5 rounded-xl bg-amber-400 text-[#0B0B0D] text-xs font-black hover:brightness-110 transition-all disabled:opacity-50"
                     >
-                      {seeding ? 'Populating Firestore…' : 'Populate Sample Goals & Today’s Schedule'}
+                      {seeding ? 'Populating Schedule…' : "Populate Sample Goals in Today's Schedule"}
                     </button>
                     <button
                       onClick={() => switchTab('studio')}
                       className="px-5 py-2.5 rounded-xl border border-white/15 text-xs font-semibold text-gray-300 hover:text-white"
                     >
-                      Open Build-Your-Own Agent Studio
+                      Open Agent Studio ({CUSTOM_TIER_STANDARD_COPY})
                     </button>
+                  </div>
+                </section>
+              )}
+
+              {/* Today's Active Goals Strip */}
+              {goals.length > 0 && (
+                <section className="rounded-2xl bg-[#141417] border border-white/10 p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-black text-white uppercase tracking-wider">
+                      Today’s Active Goals
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => switchTab('goals')}
+                      className="text-xs font-bold text-amber-400 hover:underline"
+                    >
+                      View All ({goals.length}) →
+                    </button>
+                  </div>
+                  <div className="grid sm:grid-cols-3 gap-3">
+                    {goals.slice(0, 3).map((g) => (
+                      <div
+                        key={g.goalId}
+                        className="rounded-xl bg-[#0B0B0D] border border-white/10 p-3.5 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold text-amber-400">{g.lifeArea}</span>
+                          <span className="text-gray-400 tabular-nums">
+                            {g.completedSessions}/{g.targetSessions} done
+                          </span>
+                        </div>
+                        <div className="text-sm font-black text-white leading-snug">{g.title}</div>
+                        {g.notes && (
+                          <p className="text-[11px] text-gray-400 line-clamp-2">{g.notes}</p>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 </section>
               )}
 
               {/* Two-Column Today Split */}
               <div className="grid lg:grid-cols-3 gap-6 items-start">
-                <div className="lg:col-span-2 rounded-2xl bg-[#141420] border border-white/10 divide-y divide-white/10">
+                <div className="lg:col-span-2 rounded-2xl bg-[#141417] border border-white/10 divide-y divide-white/10">
                   <div className="px-5 py-4 flex items-center justify-between">
                     <h3 className="text-base font-black text-white">Today’s Execution Blocks</h3>
                     <span className="text-xs text-gray-400 tabular-nums">
@@ -1377,32 +1640,51 @@ export default function DashboardPage() {
                   {todaySessions.length === 0 ? (
                     <div className="p-8 text-center space-y-3">
                       <p className="text-sm text-gray-400">No blocks scheduled for today yet.</p>
-                      <button
-                        onClick={() => {
-                          setSessionDate(todayStr);
-                          setShowNewSessionForm(true);
-                        }}
-                        className="px-4 py-2 rounded-lg bg-white/10 text-xs font-bold text-white hover:bg-white/15"
-                      >
-                        + Add Today’s First Block
-                      </button>
+                      <div className="flex flex-wrap items-center justify-center gap-2.5">
+                        <button
+                          onClick={() => void handleSeedStarter()}
+                          disabled={seeding}
+                          className="px-4 py-2 rounded-lg bg-amber-400 text-[#0B0B0D] text-xs font-black hover:brightness-110 disabled:opacity-50"
+                        >
+                          {seeding ? 'Populating…' : "Populate Sample Goals in Today's Schedule"}
+                        </button>
+                        <button
+                          onClick={() => {
+                            setSessionDate(todayStr);
+                            setShowNewSessionForm(true);
+                          }}
+                          className="px-4 py-2 rounded-lg bg-white/10 text-xs font-bold text-white hover:bg-white/15"
+                        >
+                          + Add Custom Block
+                        </button>
+                      </div>
                     </div>
                   ) : (
-                    todaySessions.map((sess) => (
-                      <SessionRow
-                        key={sess.sessionId}
-                        session={sess}
-                        goalTitle={goals.find((g) => g.goalId === sess.goalId)?.title}
-                        coachName={resolvePersonaInfo(sess.coachPersona, customAgents).name}
-                        onComplete={() => void completeSession(sess)}
-                        onSnooze={() => void snoozeSession(sess)}
-                        onDelete={() => void deleteSession(sess)}
-                      />
-                    ))
+                    todaySessions.map((sess) => {
+                      const isArmedNow =
+                        sess.status !== 'completed' &&
+                        (sess.sessionId === armedBuzzSessionId ||
+                          sess.startHour === new Date().getHours());
+                      return (
+                        <SessionRow
+                          key={sess.sessionId}
+                          session={sess}
+                          goalTitle={goals.find((g) => g.goalId === sess.goalId)?.title}
+                          coachName={resolvePersonaInfo(sess.coachPersona, customAgents).name}
+                          armedForPocketBuzz={isArmedNow}
+                          onTestPocketBuzz={() =>
+                            void handleTriggerPocketBuzzTest('session_start', sess)
+                          }
+                          onComplete={() => void completeSession(sess)}
+                          onSnooze={() => void snoozeSession(sess)}
+                          onDelete={() => void deleteSession(sess)}
+                        />
+                      );
+                    })
                   )}
                 </div>
 
-                <div className="rounded-2xl bg-[#141420] border border-white/10 divide-y divide-white/10">
+                <div className="rounded-2xl bg-[#141417] border border-white/10 divide-y divide-white/10">
                   <div className="px-5 py-4 flex items-center justify-between">
                     <h3 className="text-base font-black text-white">Needs Calendar Time</h3>
                     <span className="text-xs text-amber-400 font-semibold tabular-nums">
@@ -1429,7 +1711,7 @@ export default function DashboardPage() {
                             setSessionDate(todayStr);
                             setShowNewSessionForm(true);
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-amber-400/15 text-amber-300 border border-amber-400/30 text-xs font-bold hover:bg-amber-400 hover:text-[#0c0c14] transition-colors whitespace-nowrap shrink-0"
+                          className="px-3 py-1.5 rounded-lg bg-amber-400/15 text-amber-300 border border-amber-400/30 text-xs font-bold hover:bg-amber-400 hover:text-[#0B0B0D] transition-colors whitespace-nowrap shrink-0"
                         >
                           Assign Block
                         </button>
@@ -1596,32 +1878,42 @@ export default function DashboardPage() {
           {activeTab === 'studio' && (
             <div className="space-y-6">
               {/* Studio Header Banner */}
-              <section className="rounded-2xl bg-[#141420] border border-white/10 p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <section className="rounded-2xl bg-[#141417] border border-white/10 p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
                 <div className="space-y-1.5 max-w-2xl">
-                  <div className="text-xs text-gray-400 flex items-center gap-2">
-                    <span className="text-amber-400 font-bold">Upper-Tier ($10/mo · $100/yr Save $20)</span>
+                  <div className="text-xs text-gray-400 flex flex-wrap items-center gap-2">
+                    <span className="text-amber-400 font-bold">
+                      {entitlements.bypassBilling
+                        ? 'Private Owner Instance · All 8 Coaches Unlocked'
+                        : 'Upper-Tier ($10/mo · $100/yr Save $20)'}
+                    </span>
                     <span>·</span>
-                    <span>4 Standard Coaches + 4 Custom Build-Your-Own Agents</span>
+                    <span className="text-white font-semibold">{CUSTOM_TIER_STANDARD_COPY}</span>
                   </div>
                   <h2 className="text-2xl font-black text-white">
-                    Build Your Own AI Coach & Accountability Roster
+                    Agent Studio · {CUSTOM_TIER_STANDARD_COPY}
                   </h2>
                   <p className="text-sm text-gray-400 leading-relaxed">
-                    While the $5 Pro plan gives you our 4 standard coaches, the $10 Max plan lets you design 4 additional custom persona agents — like a dedicated Workout Coach, Goal-Setting Strategist, Deep Work Lead, or Recovery Guard — each enforcing your custom accountability rules.
+                    Pair the 4 built-in 3D coaches with 4 Custom Coach Slots (8 Total Coaches) — configure a dedicated Workout Coach, Goal-Setting Strategist, Deep Work Lead, or Recovery Guard with a 3D character preset or custom rim-lit portrait.
                   </p>
                 </div>
 
-                {!isMaxTier ? (
+                {!isMaxTier && !entitlements.bypassBilling ? (
                   <button
                     onClick={() => openCheckoutModal('max', 'annual')}
-                    className="px-5 py-3 rounded-xl bg-amber-400 text-[#0c0c14] text-xs font-black hover:brightness-110 transition-all whitespace-nowrap shrink-0"
+                    className="px-5 py-3 rounded-xl bg-amber-400 text-[#0B0B0D] text-xs font-black hover:brightness-110 transition-all whitespace-nowrap shrink-0"
                   >
-                    Unlock 4 Custom Agent Slots ($10/mo · $100/yr) →
+                    Unlock {CUSTOM_TIER_STANDARD_COPY} ($10/mo · $100/yr) →
                   </button>
                 ) : (
                   <div className="text-right tabular-nums shrink-0">
-                    <div className="text-xs text-emerald-400 font-bold">Max Studio Unlocked</div>
-                    <div className="text-2xl font-black text-white">{customAgents.length} / 4 Slots Active</div>
+                    <div className="text-xs text-emerald-400 font-bold">
+                      {entitlements.bypassBilling
+                        ? 'Private Owner Mode · Unlocked'
+                        : 'Max Studio Unlocked'}
+                    </div>
+                    <div className="text-2xl font-black text-white">
+                      {customAgents.length} / 4 Custom Slots Active
+                    </div>
                   </div>
                 )}
               </section>
@@ -1683,10 +1975,13 @@ export default function DashboardPage() {
                             <div className="flex items-center gap-3">
                               <CoachAvatar
                                 personaId={slotAgent.agentId}
+                                avatarPreset={slotAgent.avatarPreset}
+                                customAvatarUrl={customAvatarMap[slotAgent.agentId] || null}
                                 specialty={slotAgent.specialty}
                                 accentColor={slotAgent.accentColor}
                                 size="md"
                                 active={isActiveCoach || isEditing}
+                                speaking={isActiveCoach && (isSpeakingBriefing || isBuzzingAvatar)}
                               />
                               <div className="min-w-0">
                                 <div className="text-base font-black text-white truncate">
@@ -1709,6 +2004,10 @@ export default function DashboardPage() {
                             <div className="flex items-center gap-3">
                               <CoachAvatar
                                 personaId={`custom_slot_${slot}`}
+                                avatarPreset={
+                                  CUSTOM_AGENT_PRESETS[(slot - 1) % CUSTOM_AGENT_PRESETS.length]
+                                    .avatarPreset
+                                }
                                 specialty={
                                   CUSTOM_AGENT_PRESETS[(slot - 1) % CUSTOM_AGENT_PRESETS.length]
                                     .specialty
@@ -1894,6 +2193,118 @@ export default function DashboardPage() {
                     />
                   </div>
 
+                  {/* 3D Avatar Preset & Custom Portrait Selector */}
+                  <div className="rounded-2xl bg-[#0B0B0D] border border-white/10 p-4 space-y-3.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-xs font-black text-white uppercase tracking-wider">
+                          3D Coach Avatar & Custom Portrait
+                        </label>
+                        <p className="text-[11px] text-gray-400 mt-0.5">
+                          Choose a built-in 3D character or upload a custom portrait framed with #F59E0B amber rim lighting and live voice-reactive pulse ring.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <input
+                          ref={portraitInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          onChange={(e) => void handlePortraitFileSelected(e)}
+                          className="hidden"
+                          aria-label="Upload custom coach portrait image"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => portraitInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-bold hover:bg-amber-400 hover:text-[#0B0B0D] transition-colors whitespace-nowrap"
+                        >
+                          <ImagePlus className="w-3.5 h-3.5" />
+                          <span>{agentCustomPortrait ? 'Replace Portrait' : 'Upload Custom Portrait'}</span>
+                        </button>
+                        {agentCustomPortrait && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAgentCustomPortrait(null);
+                              setAgentAvatarPreset((prev) => (prev === 'custom' ? 'core' : prev));
+                              setPortraitError(null);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 text-xs text-gray-300 hover:text-red-400 hover:border-red-400/40 transition-colors"
+                            aria-label="Remove custom portrait"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Remove</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {AVATAR_PRESETS.map((preset) => {
+                        const isPicked = !agentCustomPortrait && agentAvatarPreset === preset.key;
+                        return (
+                          <button
+                            key={preset.key}
+                            type="button"
+                            onClick={() => {
+                              setAgentAvatarPreset(preset.key);
+                              setAgentCustomPortrait(null);
+                              setPortraitError(null);
+                            }}
+                            className={`p-2.5 rounded-xl border text-left transition-all flex flex-col items-center gap-2 ${
+                              isPicked
+                                ? 'bg-amber-400/12 border-amber-400 text-white shadow-[0_0_20px_-6px_rgba(245,158,11,0.45)]'
+                                : 'bg-[#141417] border-white/10 text-gray-300 hover:border-amber-400/40'
+                            }`}
+                          >
+                            <CoachAvatar
+                              personaId={preset.key}
+                              avatarPreset={preset.key}
+                              accentColor={agentColor}
+                              size="md"
+                              active={isPicked}
+                              interactive={false}
+                            />
+                            <div className="text-center min-w-0 w-full">
+                              <div className="text-xs font-black text-white truncate">
+                                {preset.label}
+                              </div>
+                              <div className="text-[10px] text-amber-300/80 truncate">
+                                {preset.subtitle}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {agentCustomPortrait && (
+                      <div className="flex items-center gap-3 p-2.5 rounded-xl bg-amber-400/10 border border-amber-400/35 text-xs">
+                        <CoachAvatar
+                          personaId={`custom_slot_${selectedSlot}`}
+                          avatarPreset="custom"
+                          customAvatarUrl={agentCustomPortrait}
+                          accentColor={agentColor}
+                          size="sm"
+                          active
+                          interactive={false}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-amber-300">
+                            Custom Portrait Active for Slot #{selectedSlot}
+                          </div>
+                          <div className="text-[11px] text-gray-300">
+                            Amber #F59E0B rim lighting and live voice pulse ring applied automatically.
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {portraitError && (
+                      <p className="text-xs text-red-400 font-semibold">{portraitError}</p>
+                    )}
+                  </div>
+
                   <div className="grid sm:grid-cols-2 gap-4 pt-1">
                     <div>
                       <label className="block text-xs text-gray-400 mb-2">
@@ -1927,7 +2338,7 @@ export default function DashboardPage() {
                             onClick={() => setAgentIntensity(lvl)}
                             className={`py-1.5 rounded-lg text-xs font-bold border transition-colors ${
                               agentIntensity === lvl
-                                ? 'bg-amber-400 text-[#0c0c14] border-amber-400'
+                                ? 'bg-amber-400 text-[#0B0B0D] border-amber-400'
                                 : 'border-white/15 text-gray-300 hover:border-white/30'
                             }`}
                           >
@@ -1940,19 +2351,21 @@ export default function DashboardPage() {
 
                   <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                     <span className="text-xs text-gray-400">
-                      Saves directly to Firestore `/users/{user.uid.slice(0, 6)}…/customAgents/custom_slot_{selectedSlot}`
+                      {user
+                        ? `Saves directly to Firestore /users/${workspaceUid.slice(0, 6)}…/customAgents/custom_slot_${selectedSlot}`
+                        : `Saves to local workspace session (${workspaceUid.slice(0, 12)}) · custom_slot_${selectedSlot}`}
                     </span>
                     <button
                       type="submit"
                       disabled={savingAgent}
-                      className="px-6 py-3 rounded-xl bg-amber-400 text-[#0c0c14] font-black text-xs hover:brightness-110 transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-50"
+                      className="px-6 py-3 rounded-xl bg-amber-400 text-[#0B0B0D] font-black text-xs hover:brightness-110 transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-50"
                     >
-                      {!isMaxTier && <Lock className="w-3.5 h-3.5" />}
+                      {!isMaxTier && !entitlements.bypassBilling && <Lock className="w-3.5 h-3.5" />}
                       <span>
                         {savingAgent
-                          ? 'Saving to Firebase…'
-                          : !isMaxTier
-                          ? 'Upgrade to Max ($10/mo · $100/yr) to Save Agent'
+                          ? 'Saving Coach…'
+                          : !isMaxTier && !entitlements.bypassBilling
+                          ? `Unlock ${CUSTOM_TIER_STANDARD_COPY} to Save`
                           : `Save & Activate Slot #${selectedSlot} Coach`}
                       </span>
                     </button>
@@ -1976,35 +2389,39 @@ export default function DashboardPage() {
                   >
                     <div className="flex items-center justify-between text-xs pb-3 border-b border-white/10">
                       <span className="font-black uppercase tracking-widest" style={{ color: agentColor }}>
-                        SLOT #0{selectedSlot} // LIVE DOSSIER PREVIEW
+                        SLOT #0{selectedSlot} // 3D LIVE PREVIEW
                       </span>
                       <span className="text-gray-300 font-bold tabular-nums">
                         Level {agentIntensity} · {agentStyle}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-4">
+                    <div className="flex flex-col items-center text-center gap-3.5 pt-1">
                       <CoachAvatar
                         personaId={`custom_slot_${selectedSlot}`}
+                        avatarPreset={agentAvatarPreset}
+                        customAvatarUrl={agentCustomPortrait}
                         specialty={agentSpecialty}
                         accentColor={agentColor}
-                        size="xl"
+                        size="stage"
+                        variant="card"
                         active
+                        speaking={isSpeakingBriefing}
                       />
-                      <div className="min-w-0">
+                      <div className="min-w-0 w-full">
                         <div className="text-xs font-bold uppercase tracking-wider" style={{ color: agentColor }}>
                           {agentSpecialty}
                         </div>
                         <h4 className="text-2xl font-black text-white truncate">
                           {agentName || 'Unnamed Agent'}
                         </h4>
-                        <p className="text-xs text-gray-300 mt-0.5 line-clamp-1">
+                        <p className="text-xs text-gray-300 mt-0.5 line-clamp-2">
                           {agentTagline}
                         </p>
                       </div>
                     </div>
 
-                    <div className="rounded-2xl bg-[#0c0c14]/85 border border-white/10 p-4 space-y-2.5">
+                    <div className="rounded-2xl bg-[#0B0B0D]/85 border border-white/10 p-4 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
                           Sample Spoken & Push Dispatch
@@ -2112,21 +2529,52 @@ export default function DashboardPage() {
                 </div>
 
                 {selectedDaySessions.length === 0 ? (
-                  <div className="p-10 text-center text-sm text-gray-400">
-                    No blocks scheduled for {selectedDate}. Click “+ Add Block” above to reserve focus time.
+                  <div className="p-10 text-center space-y-3">
+                    <p className="text-sm text-gray-400">
+                      No blocks scheduled for {selectedDate}. Populate a complete sample day with an armed Pocket Buzz block or add your own.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        onClick={() => void handleSeedStarter()}
+                        disabled={seeding}
+                        className="px-4 py-2 rounded-lg bg-amber-400 text-[#0B0B0D] text-xs font-black hover:brightness-110 disabled:opacity-50"
+                      >
+                        {seeding ? 'Populating…' : "Populate Sample Goals in Today's Schedule"}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setSessionDate(selectedDate);
+                          setShowNewSessionForm(true);
+                        }}
+                        className="px-4 py-2 rounded-lg bg-white/10 text-xs font-bold text-white hover:bg-white/15"
+                      >
+                        + Add Block on {selectedDate}
+                      </button>
+                    </div>
                   </div>
                 ) : (
-                  selectedDaySessions.map((sess) => (
-                    <SessionRow
-                      key={sess.sessionId}
-                      session={sess}
-                      goalTitle={goals.find((g) => g.goalId === sess.goalId)?.title}
-                      coachName={resolvePersonaInfo(sess.coachPersona, customAgents).name}
-                      onComplete={() => void completeSession(sess)}
-                      onSnooze={() => void snoozeSession(sess)}
-                      onDelete={() => void deleteSession(sess)}
-                    />
-                  ))
+                  selectedDaySessions.map((sess) => {
+                    const isArmedNow =
+                      sess.status !== 'completed' &&
+                      sess.scheduledDate === todayStr &&
+                      (sess.sessionId === armedBuzzSessionId ||
+                        sess.startHour === new Date().getHours());
+                    return (
+                      <SessionRow
+                        key={sess.sessionId}
+                        session={sess}
+                        goalTitle={goals.find((g) => g.goalId === sess.goalId)?.title}
+                        coachName={resolvePersonaInfo(sess.coachPersona, customAgents).name}
+                        armedForPocketBuzz={isArmedNow}
+                        onTestPocketBuzz={() =>
+                          void handleTriggerPocketBuzzTest('session_start', sess)
+                        }
+                        onComplete={() => void completeSession(sess)}
+                        onSnooze={() => void snoozeSession(sess)}
+                        onDelete={() => void deleteSession(sess)}
+                      />
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -2163,10 +2611,10 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {tierSpec.maxActiveGoals !== null && (
-                <div className="px-4 py-3 rounded-xl bg-[#141420] border border-white/10 flex items-center justify-between gap-4 text-xs">
+              {entitlements.maxActiveGoals !== null && !entitlements.bypassBilling && (
+                <div className="px-4 py-3 rounded-xl bg-[#141417] border border-white/10 flex items-center justify-between gap-4 text-xs">
                   <span className="text-gray-300 tabular-nums">
-                    Starter Tier Quota: {goals.filter((g) => g.status === 'active').length} / {tierSpec.maxActiveGoals} active goals used
+                    Starter Tier Quota: {goals.filter((g) => g.status === 'active').length} / {entitlements.maxActiveGoals} active goals used
                   </span>
                   <button
                     onClick={() => openCheckoutModal('pro', 'annual')}
@@ -2279,42 +2727,44 @@ export default function DashboardPage() {
                   boxShadow: `0 20px 50px -20px ${activePersona.color}40`,
                 }}
               >
-                <div className="flex items-start justify-between gap-3 pb-4 border-b border-white/10">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <CoachAvatar
-                      personaId={activePersonaId}
-                      specialty={activePersona.specialty}
-                      accentColor={activePersona.color}
-                      size="lg"
-                      active
-                      speaking={isListening}
-                    />
-                    <div className="min-w-0">
-                      <div
-                        className="text-[11px] font-black uppercase tracking-widest tabular-nums"
-                        style={{ color: activePersona.color }}
-                      >
-                        {activeCoachIdentity.callsign}
-                      </div>
-                      <h3 className="text-xl font-black text-white truncate">
-                        {activePersona.name}
-                      </h3>
-                      <p className="text-xs text-gray-300 truncate">
-                        {activePersona.isCustom ? activePersona.specialty : activeCoachIdentity.archetypeLabel} · Level {activeIntensity}
-                      </p>
-                    </div>
-                  </div>
+                <div className="flex flex-col items-center text-center gap-3.5 pb-4 border-b border-white/10 relative">
                   <button
                     onClick={() => setSpeechEnabled(!speechEnabled)}
                     title="Toggle spoken audio response"
-                    className={`p-2.5 rounded-xl border text-xs shrink-0 ${
+                    aria-label="Toggle spoken audio response"
+                    className={`absolute top-0 right-0 p-2.5 rounded-xl border text-xs shrink-0 ${
                       speechEnabled
                         ? 'border-amber-400/60 text-amber-400 bg-amber-400/15'
-                        : 'border-white/10 text-gray-500 bg-[#0c0c14]'
+                        : 'border-white/10 text-gray-500 bg-[#0B0B0D]'
                     }`}
                   >
                     <Volume2 className="w-4 h-4" />
                   </button>
+                  <CoachAvatar
+                    personaId={activePersonaId}
+                    avatarPreset={activePersona.avatarPreset}
+                    customAvatarUrl={activeCustomAvatarUrl}
+                    specialty={activePersona.specialty}
+                    accentColor={activePersona.color}
+                    size="xl"
+                    variant="card"
+                    active
+                    speaking={isListening || isSpeakingBriefing || isBuzzingAvatar}
+                  />
+                  <div className="min-w-0">
+                    <div
+                      className="text-[11px] font-black uppercase tracking-widest tabular-nums"
+                      style={{ color: activePersona.color }}
+                    >
+                      {activeCoachIdentity.callsign}
+                    </div>
+                    <h3 className="text-xl font-black text-white truncate">
+                      {activePersona.name}
+                    </h3>
+                    <p className="text-xs text-gray-300 truncate">
+                      {activePersona.isCustom ? activePersona.specialty : activeCoachIdentity.archetypeLabel} · Level {activeIntensity}
+                    </p>
+                  </div>
                 </div>
 
                 {/* Quick Coach Switcher (Standard + Custom Built Agents) */}
@@ -2323,7 +2773,7 @@ export default function DashboardPage() {
                     Switch Active Coach ({4 + customAgents.length} in Roster)
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {(Object.keys(PERSONA_MAP) as BuiltInPersonaId[]).map((pid) => {
+                    {BUILTIN_PERSONA_IDS.map((pid) => {
                       const p = PERSONA_MAP[pid];
                       const selected = activePersonaId === pid;
                       return (
@@ -2334,7 +2784,7 @@ export default function DashboardPage() {
                           className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
                             selected
                               ? 'bg-white/15 text-white'
-                              : 'bg-[#0c0c14]/70 border-white/10 text-gray-300 hover:text-white'
+                              : 'bg-[#0B0B0D]/70 border-white/10 text-gray-300 hover:text-white'
                           }`}
                           style={{ borderColor: selected ? p.color : undefined }}
                         >
@@ -2356,7 +2806,7 @@ export default function DashboardPage() {
                           className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
                             selected
                               ? 'bg-white/15 text-white'
-                              : 'bg-[#0c0c14]/70 border-white/10 text-gray-300 hover:text-white'
+                              : 'bg-[#0B0B0D]/70 border-white/10 text-gray-300 hover:text-white'
                           }`}
                           style={{ borderColor: selected ? ca.accentColor : undefined }}
                         >
@@ -2372,18 +2822,19 @@ export default function DashboardPage() {
                 </div>
 
                 {/* Microphone Button */}
-                <div className="py-4 px-4 rounded-2xl bg-[#0c0c14]/70 border border-white/10 flex flex-col items-center justify-center gap-3">
+                <div className="py-4 px-4 rounded-2xl bg-[#0B0B0D]/70 border border-white/10 flex flex-col items-center justify-center gap-3">
                   <button
                     onClick={handleToggleVoiceCapture}
+                    aria-label={isListening ? 'Stop voice check-in' : 'Start voice check-in'}
                     className={`w-20 h-20 rounded-full border-2 flex items-center justify-center transition-all ${
                       isListening
                         ? 'bg-red-500/20 border-red-400 text-red-400 scale-105'
-                        : tierSpec.voiceCoachingIncluded
+                        : entitlements.voiceCoachingIncluded
                         ? 'hover:scale-105'
                         : 'bg-white/5 border-white/15 text-gray-400 hover:border-amber-400/50'
                     }`}
                     style={
-                      !isListening && tierSpec.voiceCoachingIncluded
+                      !isListening && entitlements.voiceCoachingIncluded
                         ? {
                             background: `${activePersona.color}22`,
                             borderColor: activePersona.color,
@@ -2397,15 +2848,15 @@ export default function DashboardPage() {
                   </button>
                   <CoachWaveformMeter
                     color={activePersona.color}
-                    active={isListening}
+                    active={isListening || isSpeakingBriefing || isBuzzingAvatar}
                     bars={16}
                   />
                   <p className="text-xs text-gray-300 text-center">
                     {isListening
                       ? 'Listening… speak your check-in now'
-                      : tierSpec.voiceCoachingIncluded
+                      : entitlements.voiceCoachingIncluded
                       ? `Tap microphone to talk with ${activePersona.name}`
-                      : 'Live Voice Coaching & Custom Agents are included in Max ($10/mo · $100/yr)'}
+                      : `Live Voice Coaching & ${CUSTOM_TIER_STANDARD_COPY} are included in Max ($10/mo · $100/yr)`}
                   </p>
                 </div>
 
@@ -2480,6 +2931,8 @@ export default function DashboardPage() {
                       <div key={chk.checkinId} className="p-5 flex items-start gap-4 hover:bg-white/[0.015] transition-colors">
                         <CoachAvatar
                           personaId={chk.persona}
+                          avatarPreset={resolved.avatarPreset}
+                          customAvatarUrl={customAvatarMap[chk.persona] || null}
                           specialty={resolved.specialty}
                           accentColor={resolved.color}
                           size="md"
@@ -2531,9 +2984,9 @@ export default function DashboardPage() {
           )}
 
           {/* MEMBERSHIP & BILLING TAB */}
-          {activeTab === 'membership' && (
+          {activeTab === 'membership' && !entitlements.bypassBilling && (
             <div className="space-y-8">
-              <section className="rounded-2xl bg-[#141420] border border-white/10 p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <section className="rounded-2xl bg-[#141417] border border-white/10 p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
                 <div className="space-y-1.5">
                   <div className="text-xs text-gray-400 flex items-center gap-2">
                     <span>Active Membership</span>
@@ -2559,7 +3012,7 @@ export default function DashboardPage() {
                   <p className="text-xs text-gray-400">
                     {account?.annualSavingsCents
                       ? `Upfront annual discount applied: saving $${(account.annualSavingsCents / 100).toFixed(0)}/year.`
-                      : 'Pro ($5/mo) unlocks all 4 standard coaches; Max ($10/mo or $100/yr Save $20) adds 4 Build-Your-Own Custom Coach Agents.'}
+                      : `Pro ($5/mo) unlocks all 4 built-in 3D coaches; Max ($10/mo or $100/yr Save $20) adds ${CUSTOM_TIER_STANDARD_COPY}.`}
                   </p>
                 </div>
 
@@ -2740,6 +3193,8 @@ function SessionRow({
   session,
   goalTitle,
   coachName,
+  armedForPocketBuzz = false,
+  onTestPocketBuzz,
   onComplete,
   onSnooze,
   onDelete,
@@ -2747,6 +3202,8 @@ function SessionRow({
   session: CoachingSessionDoc;
   goalTitle?: string;
   coachName?: string;
+  armedForPocketBuzz?: boolean;
+  onTestPocketBuzz?: () => void;
   onComplete: () => void;
   onSnooze: () => void;
   onDelete: () => void;
@@ -2754,7 +3211,13 @@ function SessionRow({
   const isDone = session.status === 'completed';
 
   return (
-    <div className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+    <div
+      className={`p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+        armedForPocketBuzz && !isDone
+          ? 'bg-amber-400/[0.05] hover:bg-amber-400/[0.08]'
+          : 'hover:bg-white/[0.02]'
+      }`}
+    >
       <div className="space-y-1 min-w-0">
         <div className="flex flex-wrap items-center gap-2 text-xs text-gray-400 tabular-nums">
           <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -2767,6 +3230,15 @@ function SessionRow({
             <>
               <span>·</span>
               <span className="text-gray-300">Coach: {coachName}</span>
+            </>
+          )}
+          {armedForPocketBuzz && !isDone && (
+            <>
+              <span>·</span>
+              <span className="text-amber-400 font-bold inline-flex items-center gap-1">
+                <BellRing className="w-3 h-3" />
+                Pocket Buzz Armed
+              </span>
             </>
           )}
           {session.snoozeCount > 0 && (
@@ -2787,11 +3259,20 @@ function SessionRow({
         </div>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
         {isDone ? (
           <span className="text-xs font-bold text-emerald-400 px-2.5 py-1">Completed ✓</span>
         ) : (
           <>
+            {armedForPocketBuzz && onTestPocketBuzz && (
+              <button
+                onClick={onTestPocketBuzz}
+                className="px-3 py-1.5 rounded-lg bg-amber-400/15 border border-amber-400/45 text-xs font-bold text-amber-300 hover:bg-amber-400 hover:text-[#0B0B0D] transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <BellRing className="w-3.5 h-3.5" />
+                <span>Test Pocket Buzz</span>
+              </button>
+            )}
             <button
               onClick={onSnooze}
               className="px-3 py-1.5 rounded-lg border border-white/15 text-xs font-semibold text-gray-300 hover:text-white transition-colors whitespace-nowrap"
@@ -2800,7 +3281,7 @@ function SessionRow({
             </button>
             <button
               onClick={onComplete}
-              className="px-3 py-1.5 rounded-lg bg-amber-400 text-[#0c0c14] text-xs font-black hover:brightness-110 transition-all flex items-center gap-1 whitespace-nowrap"
+              className="px-3 py-1.5 rounded-lg bg-amber-400 text-[#0B0B0D] text-xs font-black hover:brightness-110 transition-all flex items-center gap-1 whitespace-nowrap"
             >
               <Check className="w-3.5 h-3.5" />
               <span>Complete</span>
@@ -2809,7 +3290,7 @@ function SessionRow({
         )}
         <button
           onClick={onDelete}
-          aria-label="Delete session"
+          aria-label={`Delete session ${session.title}`}
           className="p-1.5 rounded-lg border border-white/10 text-gray-500 hover:text-red-400 hover:border-red-500/30 transition-colors"
         >
           <Trash2 className="w-3.5 h-3.5" />

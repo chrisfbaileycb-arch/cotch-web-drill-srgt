@@ -5,7 +5,7 @@ import { useFirebase } from '@/contexts/FirebaseContext';
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { user } = useFirebase();
+  const { user, privateOwnerMode } = useFirebase();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -27,11 +27,17 @@ export default function Navbar() {
     { label: 'Membership', id: 'cta' },
   ];
 
+  const ctaLabel = privateOwnerMode
+    ? 'Owner Workspace'
+    : user
+    ? 'Open Workspace'
+    : 'Launch Workspace';
+
   return (
     <nav
       className={`fixed top-0 left-0 right-0 z-40 transition-all duration-200 ${
         scrolled
-          ? 'bg-[#0c0c14]/95 backdrop-blur-md border-b border-white/10 py-3.5'
+          ? 'bg-[#0B0B0D]/95 backdrop-blur-md border-b border-white/10 py-3.5'
           : 'bg-transparent py-5'
       }`}
     >
@@ -64,10 +70,10 @@ export default function Navbar() {
         <div className="hidden md:flex items-center shrink-0">
           <button
             onClick={() => navigate('/app')}
-            className="chunky-btn bg-amber-400 text-[#0c0c14] px-5 py-2.5 rounded-xl text-sm whitespace-nowrap shrink-0"
+            className="chunky-btn bg-amber-400 text-[#0B0B0D] px-5 py-2.5 rounded-xl text-sm whitespace-nowrap shrink-0"
             style={{ borderColor: '#92400e', boxShadow: '4px 4px 0 #92400e' }}
           >
-            {user ? 'Open Workspace' : 'Launch Workspace'}
+            {ctaLabel}
           </button>
         </div>
 
@@ -101,10 +107,10 @@ export default function Navbar() {
               setMobileOpen(false);
               navigate('/app');
             }}
-            className="chunky-btn bg-amber-400 text-[#0c0c14] px-5 py-3 rounded-xl text-sm w-full mt-2"
+            className="chunky-btn bg-amber-400 text-[#0B0B0D] px-5 py-3 rounded-xl text-sm w-full mt-2"
             style={{ borderColor: '#92400e', boxShadow: '4px 4px 0 #92400e' }}
           >
-            {user ? 'Open Workspace' : 'Launch Workspace'}
+            {ctaLabel}
           </button>
         </div>
       )}

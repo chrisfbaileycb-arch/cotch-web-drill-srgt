@@ -1,4 +1,5 @@
 import express, { type Request, type Response } from 'express';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Stripe from 'stripe';
@@ -25,7 +26,7 @@ const PLAN_CATALOG: Record<string, PlanCatalogEntry> = {
     tier: 'pro',
     billingCycle: 'monthly',
     name: 'HeyCoach Pro — Monthly ($5/mo)',
-    description: 'All 4 Standard Coach Personas (Drill, Core, Builder, Zen), unlimited goals, 7-day calendar planner, Intensity 1–4.',
+    description: 'All 4 Built-In 3D Coaches (Coach Core, Drift Breaker, Iron Rule, Builder), unlimited goals, 7-day calendar planner, Intensity 1–4.',
     unitAmountCents: 500,
     savingsCents: 0,
     interval: 'month',
@@ -35,7 +36,7 @@ const PLAN_CATALOG: Record<string, PlanCatalogEntry> = {
     tier: 'pro',
     billingCycle: 'annual',
     name: 'HeyCoach Pro — Annual ($50/yr · Save $10)',
-    description: 'All 4 Standard Coach Personas, unlimited goals, 7-day calendar planner — 2 months free.',
+    description: 'All 4 Built-In 3D Coaches, unlimited goals, 7-day calendar planner — 2 months free.',
     unitAmountCents: 5000,
     savingsCents: 1000,
     interval: 'year',
@@ -45,7 +46,7 @@ const PLAN_CATALOG: Record<string, PlanCatalogEntry> = {
     tier: 'max',
     billingCycle: 'monthly',
     name: 'HeyCoach Max · Build Your Own Agent — Monthly ($10/mo)',
-    description: 'All 4 Standard Coaches + Build 4 Custom AI Coach Agents (Workout, Goal-Setting, Deep Work, Recovery), Level 5 Intensity & Live Voice.',
+    description: '4 Custom Coach Slots (8 Total Coaches) — all 4 built-in 3D coaches + 4 custom Agent Studio slots, Level 5 Intensity & Live Voice.',
     unitAmountCents: 1000,
     savingsCents: 0,
     interval: 'month',
@@ -55,7 +56,7 @@ const PLAN_CATALOG: Record<string, PlanCatalogEntry> = {
     tier: 'max',
     billingCycle: 'annual',
     name: 'HeyCoach Max · Build Your Own Agent — Annual ($100/yr · Save $20)',
-    description: 'Full year upfront ($100 instead of $120/yr — $20 annual savings). All 4 Standard Coaches + 4 Build-Your-Own Custom Coach Agents.',
+    description: 'Full year upfront ($100 instead of $120/yr — $20 annual savings). 4 Custom Coach Slots (8 Total Coaches) with full Agent Studio access.',
     unitAmountCents: 10000,
     savingsCents: 2000,
     interval: 'year',
@@ -69,6 +70,28 @@ function getStripeClient(): Stripe | null {
     return null;
   }
   return new Stripe(secretKey);
+}
+
+function getServerOwnerConfig() {
+  const rawToggle = String(process.env.VITE_PRIVATE_OWNER_MODE || '').trim().toLowerCase();
+  const privateOwnerMode = rawToggle === 'true' || rawToggle === '1';
+  const ownerEmailList = String(process.env.VITE_OWNER_EMAIL || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => e.includes('@'));
+  const passphrase = (process.env.OWNER_PASSPHRASE || process.env.VITE_OWNER_PASSPHRASE || '').trim();
+  return {
+    privateOwnerMode,
+    ownerEmailConfigured: ownerEmailList.length > 0,
+    passphraseConfigured: passphrase.length > 0,
+    passphrase,
+  };
+}
+
+function timingSafeSecretEqual(candidate: string, expected: string): boolean {
+  const hashA = crypto.createHash('sha256').update(candidate, 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
 }
 
 async function startServer() {
@@ -109,13 +132,95 @@ async function startServer() {
 
   app.use(express.json({ limit: '64kb' }));
 
+  // ---------------------------------------------------------------------------
+  // Private Owner Mode Status & Passphrase Gate Verification
+  // ---------------------------------------------------------------------------
+  const OWNER_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+  const ownerSessions = new Map<string, number>();
+  const ownerAuthAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  app.get('/api/owner/status', (_req: Request, res: Response) => {
+    const cfg = getServerOwnerConfig();
+    res.json({
+      privateOwnerMode: cfg.privateOwnerMode,
+      ownerEmailConfigured: cfg.ownerEmailConfigured,
+      passphraseConfigured: cfg.passphraseConfigured,
+    });
+  });
+
+  app.post('/api/owner/verify-passphrase', (req: Request, res: Response) => {
+    const cfg = getServerOwnerConfig();
+    if (!cfg.privateOwnerMode) {
+      res.status(400).json({ error: 'Private Owner Mode is not enabled on this instance.' });
+      return;
+    }
+    if (!cfg.passphraseConfigured) {
+      res.status(400).json({ error: 'Owner passphrase gate is not configured. Sign in with the allowlisted Google account.' });
+      return;
+    }
+
+    const clientIp = req.ip || 'unknown';
+    const now = Date.now();
+    const record = ownerAuthAttempts.get(clientIp);
+    if (record && now < record.resetAt && record.count >= 10) {
+      res.status(429).json({ error: 'Too many passphrase attempts. Please wait a few minutes and try again.' });
+      return;
+    }
+
+    const candidate = typeof req.body?.passphrase === 'string' ? req.body.passphrase.trim() : '';
+    if (!candidate || candidate.length > 200) {
+      res.status(400).json({ error: 'Please enter a valid owner passphrase.' });
+      return;
+    }
+
+    if (!timingSafeSecretEqual(candidate, cfg.passphrase)) {
+      const nextCount = record && now < record.resetAt ? record.count + 1 : 1;
+      ownerAuthAttempts.set(clientIp, { count: nextCount, resetAt: now + 5 * 60 * 1000 });
+      res.status(401).json({ error: 'Invalid owner passphrase.' });
+      return;
+    }
+
+    ownerAuthAttempts.delete(clientIp);
+    const token = crypto.randomBytes(32).toString('hex');
+    ownerSessions.set(token, now + OWNER_SESSION_TTL_MS);
+
+    res.json({
+      verified: true,
+      token,
+      expiresAt: new Date(now + OWNER_SESSION_TTL_MS).toISOString(),
+    });
+  });
+
+  app.get('/api/owner/session', (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const expiresAt = token ? ownerSessions.get(token) : undefined;
+    if (!expiresAt || Date.now() > expiresAt) {
+      if (token) ownerSessions.delete(token);
+      res.status(401).json({ valid: false });
+      return;
+    }
+    res.json({ valid: true, expiresAt: new Date(expiresAt).toISOString() });
+  });
+
+  app.post('/api/owner/logout', (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (token) {
+      ownerSessions.delete(token);
+    }
+    res.json({ signedOut: true });
+  });
+
   // Health & Stripe Connection Status Endpoint
   app.get('/api/stripe/status', (_req: Request, res: Response) => {
     const stripe = getStripeClient();
+    const ownerCfg = getServerOwnerConfig();
     res.json({
       configured: Boolean(stripe),
       mode: stripe ? 'live_stripe' : 'sandbox_preview',
       webhookConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim()),
+      privateOwnerMode: ownerCfg.privateOwnerMode,
       catalog: Object.entries(PLAN_CATALOG).map(([key, item]) => ({
         key,
         tier: item.tier,

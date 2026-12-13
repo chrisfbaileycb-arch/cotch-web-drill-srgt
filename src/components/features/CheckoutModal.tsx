@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useFirebase, type PendingCheckoutPreview } from '@/contexts/FirebaseContext';
-import { getTierSpec, type MembershipTier } from '@/lib/membership';
+import { CUSTOM_TIER_STANDARD_COPY, getTierSpec, type MembershipTier } from '@/lib/membership';
 import { Check, Lock, ShieldCheck, X } from 'lucide-react';
 
 export default function CheckoutModal() {
@@ -9,6 +9,8 @@ export default function CheckoutModal() {
     user,
     account,
     stripeStatus,
+    privateOwnerMode,
+    entitlements,
     checkoutModalState,
     closeCheckoutModal,
     startPlanCheckout,
@@ -34,7 +36,7 @@ export default function CheckoutModal() {
     }
   }, [checkoutModalState.open, checkoutModalState.tier, checkoutModalState.cycle]);
 
-  if (!checkoutModalState.open) return null;
+  if (privateOwnerMode || entitlements.bypassBilling || !checkoutModalState.open) return null;
 
   const spec = getTierSpec(selectedTier);
   const isStarter = selectedTier === 'starter';
@@ -272,7 +274,9 @@ export default function CheckoutModal() {
               <div className="flex items-baseline justify-between gap-4">
                 <div>
                   <div className="text-lg font-black text-white">{spec.name}</div>
-                  <div className="text-xs text-gray-400">{spec.audience}</div>
+                  <div className="text-xs text-amber-300 font-semibold">
+                    {selectedTier === 'max' ? CUSTOM_TIER_STANDARD_COPY : spec.audience}
+                  </div>
                 </div>
                 <div className="text-right tabular-nums">
                   <span className="text-3xl font-black text-white">${unitAmountDollars}</span>
@@ -312,18 +316,22 @@ export default function CheckoutModal() {
             <button
               onClick={handleContinue}
               disabled={submitting}
-              className="w-full py-3.5 rounded-xl bg-amber-400 text-[#0c0c14] font-black text-sm hover:brightness-110 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+              className="w-full py-3.5 rounded-xl bg-amber-400 text-[#0B0B0D] font-black text-sm hover:brightness-110 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <Lock className="w-4 h-4" />
               <span>
                 {submitting
                   ? 'Connecting…'
                   : !user
-                  ? `Sign In with Google & Select ${spec.name}`
+                  ? selectedTier === 'max'
+                    ? `Sign In & Unlock ${CUSTOM_TIER_STANDARD_COPY}`
+                    : `Sign In with Google & Select ${spec.name}`
                   : isStarter
                   ? 'Switch to Free Starter Tier'
                   : stripeStatus.configured
                   ? `Proceed to Stripe Checkout ($${unitAmountDollars})`
+                  : selectedTier === 'max'
+                  ? `Unlock ${CUSTOM_TIER_STANDARD_COPY} ($${unitAmountDollars}/${billingCycle === 'annual' ? 'yr' : 'mo'})`
                   : `Review & Activate ${spec.name} ($${unitAmountDollars}/${billingCycle === 'annual' ? 'yr' : 'mo'})`}
               </span>
             </button>

@@ -1,5 +1,14 @@
-import React from 'react';
+import React, { useId } from 'react';
 import type { CustomAgentSpecialty } from '@/lib/membership';
+import { isSafeCustomAvatarDataUrl } from '@/lib/ownerMode';
+import {
+  CoachCharacterIllustration,
+  resolveAvatarPresetKey,
+  type AvatarPresetKey,
+} from './CoachCharacterSvgs';
+
+export type { AvatarPresetKey };
+export { AVATAR_PRESETS, resolveAvatarPresetKey } from './CoachCharacterSvgs';
 
 export interface CoachVisualIdentity {
   callsign: string;
@@ -14,67 +23,80 @@ export interface CoachVisualIdentity {
 }
 
 export const COACH_VISUAL_IDENTITIES: Record<string, CoachVisualIdentity> = {
-  drill: {
-    callsign: 'SGT-01 // TACTICAL',
-    archetypeLabel: 'Military Precision & Zero Drift',
-    cadenceLabel: '165 WPM · High-Pressure Command',
-    vocalStyle: 'Clipped, urgent, zero-excuse accountability',
-    primaryColor: '#EF4444',
-    secondaryColor: '#F97316',
-    surfaceGradient:
-      'radial-gradient(120% 120% at 15% 10%, rgba(239, 68, 68, 0.22) 0%, rgba(24, 14, 18, 0.96) 55%, rgba(12, 12, 20, 1) 100%)',
-    borderGlow: 'rgba(239, 68, 68, 0.45)',
-    vibrationPreview: '[450 · 80 · 450 · 80 · 650 ms]',
-  },
   core: {
-    callsign: 'CORE-02 // MENTOR',
-    archetypeLabel: 'Championship Rhythm & Composure',
+    callsign: 'CORE-01 // MENTOR',
+    archetypeLabel: 'Athletic Techwear Mentor & Composure',
     cadenceLabel: '140 WPM · Balanced & Direct',
     vocalStyle: 'Warm, grounded, high-conviction leadership',
     primaryColor: '#F59E0B',
     secondaryColor: '#FBBF24',
     surfaceGradient:
-      'radial-gradient(120% 120% at 15% 10%, rgba(245, 158, 11, 0.22) 0%, rgba(24, 20, 14, 0.96) 55%, rgba(12, 12, 20, 1) 100%)',
-    borderGlow: 'rgba(245, 158, 11, 0.45)',
+      'radial-gradient(120% 120% at 15% 10%, rgba(245, 158, 11, 0.22) 0%, rgba(22, 19, 15, 0.96) 55%, rgba(11, 11, 13, 1) 100%)',
+    borderGlow: 'rgba(245, 158, 11, 0.5)',
     vibrationPreview: '[240 · 100 · 240 · 100 · 240 ms]',
   },
-  builder: {
-    callsign: 'BLD-03 // SYSTEMS',
-    archetypeLabel: 'Engineering Velocity & Output',
-    cadenceLabel: '150 WPM · Analytical & Ship-Focused',
-    vocalStyle: 'Structured, scope-cutting, artifact-oriented',
-    primaryColor: '#8B5CF6',
-    secondaryColor: '#06B6D4',
+  drift: {
+    callsign: 'DRIFT-02 // DONKEY COACH',
+    archetypeLabel: 'Zero-Excuse Schedule Enforcer',
+    cadenceLabel: '152 WPM · Stubborn & Locked-In',
+    vocalStyle: 'Blunt, immovable, refuses procrastination',
+    primaryColor: '#F59E0B',
+    secondaryColor: '#FF9900',
     surfaceGradient:
-      'radial-gradient(120% 120% at 15% 10%, rgba(139, 92, 246, 0.24) 0%, rgba(18, 15, 28, 0.96) 55%, rgba(12, 12, 20, 1) 100%)',
-    borderGlow: 'rgba(139, 92, 246, 0.45)',
+      'radial-gradient(120% 120% at 15% 10%, rgba(245, 158, 11, 0.26) 0%, rgba(24, 20, 17, 0.96) 55%, rgba(11, 11, 13, 1) 100%)',
+    borderGlow: 'rgba(245, 158, 11, 0.55)',
     vibrationPreview: '[320 · 90 · 320 · 90 · 420 ms]',
   },
   zen: {
-    callsign: 'ZEN-04 // CLARITY',
-    archetypeLabel: 'Deep Focus & Intentional Stillness',
-    cadenceLabel: '115 WPM · Unhurried & Mindful',
-    vocalStyle: 'Calm, spacious, single-task presence',
-    primaryColor: '#10B981',
-    secondaryColor: '#34D399',
+    callsign: 'DRIFT-02 // DONKEY COACH',
+    archetypeLabel: 'Zero-Excuse Schedule Enforcer',
+    cadenceLabel: '152 WPM · Stubborn & Locked-In',
+    vocalStyle: 'Blunt, immovable, refuses procrastination',
+    primaryColor: '#F59E0B',
+    secondaryColor: '#FF9900',
     surfaceGradient:
-      'radial-gradient(120% 120% at 15% 10%, rgba(16, 185, 129, 0.22) 0%, rgba(13, 24, 20, 0.96) 55%, rgba(12, 12, 20, 1) 100%)',
-    borderGlow: 'rgba(16, 185, 129, 0.45)',
-    vibrationPreview: '[180 · 90 · 180 ms]',
+      'radial-gradient(120% 120% at 15% 10%, rgba(245, 158, 11, 0.26) 0%, rgba(24, 20, 17, 0.96) 55%, rgba(11, 11, 13, 1) 100%)',
+    borderGlow: 'rgba(245, 158, 11, 0.55)',
+    vibrationPreview: '[320 · 90 · 320 · 90 · 420 ms]',
+  },
+  drill: {
+    callsign: 'IRON-03 // ALLIGATOR COACH',
+    archetypeLabel: 'Level 4–5 High-Discipline Commander',
+    cadenceLabel: '165 WPM · High-Pressure Command',
+    vocalStyle: 'Intense, clipped, zero-tolerance accountability',
+    primaryColor: '#EF4444',
+    secondaryColor: '#F59E0B',
+    surfaceGradient:
+      'radial-gradient(120% 120% at 15% 10%, rgba(239, 68, 68, 0.22) 0%, rgba(20, 22, 18, 0.96) 55%, rgba(11, 11, 13, 1) 100%)',
+    borderGlow: 'rgba(239, 68, 68, 0.5)',
+    vibrationPreview: '[450 · 80 · 450 · 80 · 650 ms]',
+  },
+  builder: {
+    callsign: 'BLD-04 // FURRY MENTOR',
+    archetypeLabel: 'Creative Sprints & Deep-Work Output',
+    cadenceLabel: '150 WPM · Sharp & Ship-Focused',
+    vocalStyle: 'Energetic, scope-cutting, artifact-oriented',
+    primaryColor: '#8B5CF6',
+    secondaryColor: '#F59E0B',
+    surfaceGradient:
+      'radial-gradient(120% 120% at 15% 10%, rgba(139, 92, 246, 0.24) 0%, rgba(20, 18, 26, 0.96) 55%, rgba(11, 11, 13, 1) 100%)',
+    borderGlow: 'rgba(139, 92, 246, 0.5)',
+    vibrationPreview: '[320 · 90 · 320 · 90 · 420 ms]',
   },
 };
 
 export function getCoachVisualIdentity(
-  personaId: string,
+  personaId: string | undefined | null,
   accentColor = '#F59E0B',
   specialty?: CustomAgentSpecialty | string,
   slotIndex?: number
 ): CoachVisualIdentity {
-  if (COACH_VISUAL_IDENTITIES[personaId]) {
-    return COACH_VISUAL_IDENTITIES[personaId];
+  const safeId = typeof personaId === 'string' && personaId.trim() ? personaId.trim() : 'core';
+  if (COACH_VISUAL_IDENTITIES[safeId]) {
+    return COACH_VISUAL_IDENTITIES[safeId];
   }
 
-  const slotLabel = slotIndex ? `0${slotIndex}` : personaId.replace(/\D/g, '') || '01';
+  const slotLabel = slotIndex ? `0${slotIndex}` : safeId.replace(/\D/g, '') || '01';
   const specUpper = (specialty || 'CUSTOM').split(' ')[0].toUpperCase();
 
   return {
@@ -83,8 +105,8 @@ export function getCoachVisualIdentity(
     cadenceLabel: 'Custom Protocol · Adaptive Cadence',
     vocalStyle: 'Bespoke user-engineered accountability rules',
     primaryColor: accentColor,
-    secondaryColor: accentColor,
-    surfaceGradient: `radial-gradient(120% 120% at 15% 10%, ${accentColor}33 0%, rgba(18, 18, 28, 0.96) 58%, rgba(12, 12, 20, 1) 100%)`,
+    secondaryColor: '#F59E0B',
+    surfaceGradient: `radial-gradient(120% 120% at 15% 10%, ${accentColor}30 0%, rgba(20, 20, 23, 0.96) 58%, rgba(11, 11, 13, 1) 100%)`,
     borderGlow: `${accentColor}73`,
     vibrationPreview: '[320 · 90 · 320 · 90 · 420 ms]',
   };
@@ -92,191 +114,151 @@ export function getCoachVisualIdentity(
 
 interface CoachAvatarProps {
   personaId: string;
+  avatarPreset?: string;
+  customAvatarUrl?: string | null;
   specialty?: CustomAgentSpecialty | string;
   accentColor?: string;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'stage';
+  variant?: 'circle' | 'card';
   active?: boolean;
   speaking?: boolean;
+  interactive?: boolean;
   className?: string;
 }
 
 const SIZE_CLASSES: Record<NonNullable<CoachAvatarProps['size']>, string> = {
-  sm: 'w-9 h-9 rounded-xl',
-  md: 'w-12 h-12 rounded-2xl',
-  lg: 'w-16 h-16 rounded-2xl',
-  xl: 'w-20 h-20 rounded-3xl',
+  sm: 'w-9 h-9',
+  md: 'w-14 h-14',
+  lg: 'w-20 h-20',
+  xl: 'w-24 h-24',
+  stage: 'w-32 h-32 sm:w-36 sm:h-36',
 };
 
 /**
- * Bespoke vector portrait crest for each individual coach persona and custom agent specialty.
+ * Muse-style interactive 3D-shaded coach avatar viewport featuring:
+ * - Layered 3D SVG character illustration or safe custom uploaded portrait
+ * - Warm amber (#F59E0B) rim lighting around silhouette & frame
+ * - Subtle CSS idle breathing + interactive 3D hover tilt
+ * - Dynamic active voice-waveform pulse ring during audio briefings & Pocket Buzz
  */
 export const CoachAvatar: React.FC<CoachAvatarProps> = ({
   personaId,
+  avatarPreset,
+  customAvatarUrl,
   specialty,
   accentColor,
   size = 'md',
+  variant = 'circle',
   active = false,
   speaking = false,
+  interactive = true,
   className = '',
 }) => {
+  const reactId = useId().replace(/[^a-zA-Z0-9]/g, '');
   const identity = getCoachVisualIdentity(personaId, accentColor, specialty);
-  const color = accentColor || identity.primaryColor;
+  const rimColor = '#F59E0B';
+  const activeColor = accentColor || identity.primaryColor;
+  const presetKey: AvatarPresetKey = resolveAvatarPresetKey(personaId, avatarPreset, specialty);
+  const hasValidCustomImage = isSafeCustomAvatarDataUrl(customAvatarUrl);
 
-  const renderCrestSvg = () => {
-    // 1. DRILL SERGEANT: Tactical Angular Command Visor + Radar Reticle + Chevron Rank
-    if (personaId === 'drill') {
-      return (
-        <svg viewBox="0 0 64 64" className="w-full h-full p-1.5" fill="none">
-          <circle cx="32" cy="32" r="27" stroke={color} strokeOpacity="0.25" strokeWidth="1.2" strokeDasharray="4 3" />
-          <path d="M32 6L52 16V33C52 46 43.2 54.5 32 58C20.8 54.5 12 46 12 33V16L32 6Z" fill={color} fillOpacity="0.14" stroke={color} strokeWidth="2" />
-          {/* Tactical Visor */}
-          <path d="M18 24H46L42 32H22L18 24Z" fill={color} fillOpacity="0.85" />
-          <path d="M25 27H39" stroke="#0c0c14" strokeWidth="2" strokeLinecap="round" />
-          {/* Command Chevrons */}
-          <path d="M23 39L32 34L41 39" stroke={color} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M23 45L32 40L41 45" stroke={color} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="32" cy="15" r="2" fill={color} />
-        </svg>
-      );
-    }
-
-    // 2. COACH CORE: Championship Chronometer Crown + Precision Compass Star
-    if (personaId === 'core') {
-      return (
-        <svg viewBox="0 0 64 64" className="w-full h-full p-1.5" fill="none">
-          <circle cx="32" cy="32" r="26" fill={color} fillOpacity="0.12" stroke={color} strokeWidth="2" />
-          <circle cx="32" cy="32" r="20" stroke={color} strokeOpacity="0.4" strokeWidth="1.2" strokeDasharray="2 3" />
-          {/* Crown / Torch Pillar */}
-          <path d="M20 42L17 24L26 30L32 18L38 30L47 24L44 42H20Z" fill={color} fillOpacity="0.25" stroke={color} strokeWidth="2.2" strokeLinejoin="round" />
-          <path d="M21 47H43" stroke={color} strokeWidth="2.5" strokeLinecap="round" />
-          <circle cx="32" cy="18" r="2.2" fill={color} />
-          <circle cx="17" cy="24" r="1.8" fill={color} />
-          <circle cx="47" cy="24" r="1.8" fill={color} />
-        </svg>
-      );
-    }
-
-    // 3. BUILDER: Isometric Systems Architecture Cube + Circuit Nodes
-    if (personaId === 'builder') {
-      return (
-        <svg viewBox="0 0 64 64" className="w-full h-full p-1.5" fill="none">
-          <rect x="8" y="8" width="48" height="48" rx="12" stroke={color} strokeOpacity="0.25" strokeWidth="1.2" />
-          {/* Isometric Hexagon Cube */}
-          <path d="M32 11L50 21.5V42.5L32 53L14 42.5V21.5L32 11Z" fill={color} fillOpacity="0.14" stroke={color} strokeWidth="2.2" strokeLinejoin="round" />
-          <path d="M14 21.5L32 32L50 21.5" stroke={color} strokeWidth="2" strokeLinejoin="round" />
-          <path d="M32 32V53" stroke={color} strokeWidth="2" strokeLinecap="round" />
-          {/* Inner Core Node */}
-          <circle cx="32" cy="32" r="4" fill={color} />
-          <circle cx="32" cy="11" r="2.2" fill={color} />
-          <circle cx="50" cy="21.5" r="2.2" fill={color} />
-          <circle cx="14" cy="21.5" r="2.2" fill={color} />
-        </svg>
-      );
-    }
-
-    // 4. ZEN GUIDE: Harmonic Enso Circle + Balanced Lotus / Horizon Wave
-    if (personaId === 'zen') {
-      return (
-        <svg viewBox="0 0 64 64" className="w-full h-full p-1.5" fill="none">
-          {/* Open Enso Brush Ring */}
-          <path
-            d="M49 19C45 13 38.8 10 32 10C19.8 10 10 19.8 10 32C10 44.2 19.8 54 32 54C43.2 54 52.4 45.6 53.8 34.8"
-            stroke={color}
-            strokeWidth="2.6"
-            strokeLinecap="round"
-          />
-          <circle cx="32" cy="32" r="14" fill={color} fillOpacity="0.12" stroke={color} strokeOpacity="0.4" strokeWidth="1.4" />
-          {/* Center Lotus Geometry */}
-          <path d="M32 19C35.5 24.5 36.5 30 32 37C27.5 30 28.5 24.5 32 19Z" fill={color} fillOpacity="0.7" />
-          <path d="M21 37C25 36 28.5 36.2 32 37C35.5 36.2 39 36 43 37" stroke={color} strokeWidth="2.2" strokeLinecap="round" />
-          <path d="M24 42H40" stroke={color} strokeOpacity="0.7" strokeWidth="1.8" strokeLinecap="round" />
-        </svg>
-      );
-    }
-
-    // 5. CUSTOM AGENT SPECIALTIES
-    if (specialty === 'Workout & Fitness') {
-      return (
-        <svg viewBox="0 0 64 64" className="w-full h-full p-1.5" fill="none">
-          <circle cx="32" cy="32" r="26" fill={color} fillOpacity="0.12" stroke={color} strokeWidth="1.8" />
-          {/* Precision Barbell & Biometric Pulse */}
-          <path d="M13 24V40M18 20V44M46 20V44M51 24V40" stroke={color} strokeWidth="2.8" strokeLinecap="round" />
-          <path d="M18 32H25L28.5 24L35 40L38.5 32H46" stroke={color} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-    }
-
-    if (specialty === 'Goal Setting & Strategy') {
-      return (
-        <svg viewBox="0 0 64 64" className="w-full h-full p-1.5" fill="none">
-          <circle cx="32" cy="32" r="25" stroke={color} strokeWidth="1.8" strokeOpacity="0.4" />
-          <circle cx="32" cy="32" r="16" fill={color} fillOpacity="0.14" stroke={color} strokeWidth="2" />
-          {/* North Star Compass */}
-          <path d="M32 10L36.5 27.5L54 32L36.5 36.5L32 54L27.5 36.5L10 32L27.5 27.5L32 10Z" fill={color} fillOpacity="0.28" stroke={color} strokeWidth="2" strokeLinejoin="round" />
-          <circle cx="32" cy="32" r="3.5" fill={color} />
-        </svg>
-      );
-    }
-
-    if (specialty === 'Deep Work & Output') {
-      return (
-        <svg viewBox="0 0 64 64" className="w-full h-full p-1.5" fill="none">
-          <polygon points="32,9 53,21 53,43 32,55 11,43 11,21" fill={color} fillOpacity="0.14" stroke={color} strokeWidth="2" />
-          <path d="M35 16L22 34H33L29 48L42 30H31L35 16Z" fill={color} fillOpacity="0.8" stroke={color} strokeWidth="1.5" strokeLinejoin="round" />
-        </svg>
-      );
-    }
-
-    if (specialty === 'Nutrition & Recovery') {
-      return (
-        <svg viewBox="0 0 64 64" className="w-full h-full p-1.5" fill="none">
-          <circle cx="32" cy="32" r="25" fill={color} fillOpacity="0.12" stroke={color} strokeWidth="1.8" />
-          <path d="M32 14C42 18 46 28 42 39C38 48 26 48 22 39C18 28 22 18 32 14Z" fill={color} fillOpacity="0.22" stroke={color} strokeWidth="2.2" />
-          <path d="M32 22V44" stroke={color} strokeWidth="2" strokeLinecap="round" />
-          <path d="M32 31L39 26M32 36L25 31" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
-        </svg>
-      );
-    }
-
-    // Default Custom Agent Forge Crest
-    return (
-      <svg viewBox="0 0 64 64" className="w-full h-full p-1.5" fill="none">
-        <rect x="10" y="10" width="44" height="44" rx="12" fill={color} fillOpacity="0.14" stroke={color} strokeWidth="2" />
-        <circle cx="32" cy="28" r="8" stroke={color} strokeWidth="2.2" />
-        <path d="M20 46C22.5 40.5 26.8 38 32 38C37.2 38 41.5 40.5 44 46" stroke={color} strokeWidth="2.2" strokeLinecap="round" />
-        <circle cx="32" cy="28" r="2.5" fill={color} />
-      </svg>
-    );
-  };
+  const shapeClass = variant === 'circle' ? 'rounded-full' : 'rounded-2xl';
+  const showInteractiveMotion = interactive && size !== 'sm';
 
   return (
     <div
-      className={`relative flex items-center justify-center shrink-0 overflow-hidden select-none transition-transform duration-300 ${SIZE_CLASSES[size]} ${className}`}
-      style={{
-        background: `radial-gradient(circle at 30% 25%, ${color}2e 0%, #0d0d16 78%)`,
-        border: `1.5px solid ${active ? color : `${color}66`}`,
-        boxShadow: active ? `0 0 24px ${color}40, inset 0 0 12px ${color}25` : `inset 0 0 10px ${color}18`,
-      }}
+      className={`coach-avatar-viewport group relative inline-flex items-center justify-center shrink-0 select-none ${SIZE_CLASSES[size]} ${className}`}
+      data-avatar-preset={hasValidCustomImage ? 'custom' : presetKey}
+      data-speaking={speaking ? 'true' : 'false'}
     >
-      {/* Corner tactical micro-ticks */}
-      <span
-        className="absolute top-1 left-1 w-1.5 h-1.5 border-t border-l pointer-events-none"
-        style={{ borderColor: `${color}88` }}
-      />
-      <span
-        className="absolute bottom-1 right-1 w-1.5 h-1.5 border-b border-r pointer-events-none"
-        style={{ borderColor: `${color}88` }}
-      />
-
-      {renderCrestSvg()}
-
-      {/* Live Speaking Indicator Dot */}
+      {/* Dynamic Active Voice-Waveform Ring (pulses during live audio or Pocket Buzz) */}
       {speaking && (
-        <span
-          className="absolute bottom-1 left-1 w-2 h-2 rounded-full animate-ping"
-          style={{ backgroundColor: color }}
-        />
+        <>
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute -inset-1.5 ${shapeClass} coach-voice-ring`}
+            style={{
+              border: `2px solid ${rimColor}`,
+              boxShadow: `0 0 22px ${rimColor}88`,
+            }}
+          />
+          <svg
+            viewBox="0 0 120 120"
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-2.5 w-[calc(100%+20px)] h-[calc(100%+20px)] coach-waveform-orbit"
+          >
+            <circle
+              cx="60"
+              cy="60"
+              r="56"
+              fill="none"
+              stroke={rimColor}
+              strokeWidth="2"
+              strokeDasharray="6 5 14 5 4 6"
+              strokeLinecap="round"
+              strokeOpacity="0.9"
+            />
+            <circle
+              cx="60"
+              cy="60"
+              r="52"
+              fill="none"
+              stroke={activeColor}
+              strokeWidth="1.5"
+              strokeDasharray="10 8 4 8"
+              strokeLinecap="round"
+              strokeOpacity="0.7"
+            />
+          </svg>
+        </>
       )}
+
+      {/* Subtle Warm Amber Rim Halo */}
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute -inset-[2px] ${shapeClass} transition-opacity duration-300 ${
+          active || speaking ? 'opacity-100' : 'opacity-65 group-hover:opacity-100'
+        }`}
+        style={{
+          background: `conic-gradient(from 210deg at 50% 50%, ${rimColor}CC 0deg, ${activeColor}66 120deg, rgba(245,158,11,0.18) 220deg, ${rimColor}E6 360deg)`,
+        }}
+      />
+
+      {/* Interactive 3D Viewport Frame */}
+      <div
+        className={`relative w-full h-full overflow-hidden bg-[#141417] ${shapeClass} ${
+          showInteractiveMotion ? 'coach-avatar-tilt' : ''
+        }`}
+        style={{
+          border: `1.5px solid ${speaking ? '#FBBF24' : active ? `${rimColor}CC` : `${rimColor}70`}`,
+          boxShadow: speaking
+            ? `0 0 28px ${rimColor}66, inset 0 0 18px ${rimColor}45`
+            : active
+            ? `0 10px 26px -8px ${rimColor}55, inset 0 0 14px ${rimColor}28`
+            : `inset 0 0 12px ${rimColor}22`,
+        }}
+      >
+        <div className={`w-full h-full ${showInteractiveMotion ? 'coach-idle-breathe' : ''}`}>
+          {hasValidCustomImage ? (
+            <img
+              src={customAvatarUrl as string}
+              alt="Custom coach portrait"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <CoachCharacterIllustration preset={presetKey} uid={reactId} />
+          )}
+        </div>
+
+        {/* Amber Rim Vignette & Specular Glass Edge */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            boxShadow: `inset 0 0 14px rgba(245, 158, 11, 0.35), inset 0 1px 0 rgba(254, 243, 199, 0.35)`,
+          }}
+        />
+      </div>
     </div>
   );
 };

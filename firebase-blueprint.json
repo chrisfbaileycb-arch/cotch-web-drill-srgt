@@ -26,7 +26,7 @@
         },
         "selectedPersona": {
           "type": "string",
-          "description": "Active AI coach persona ID (built-in 'drill' | 'core' | 'builder' | 'zen' or custom agentId 'custom_*').",
+          "description": "Active AI coach persona ID (built-in 'core' | 'drift' | 'drill' | 'builder' | legacy 'zen', or custom agentId 'custom_*').",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
@@ -86,7 +86,7 @@
         },
         "tier": {
           "type": "string",
-          "description": "Membership tier: starter ($0), pro ($5/mo or $50/yr — 4 standard coaches), max ($10/mo or $100/yr — +4 custom Build-Your-Own agents).",
+          "description": "Membership tier: starter ($0), pro ($5/mo or $50/yr — 4 built-in 3D coaches), max ($10/mo or $100/yr — 4 Custom Coach Slots (8 Total Coaches)).",
           "enum": ["starter", "pro", "max"],
           "maxLength": 16
         },
@@ -160,7 +160,7 @@
     },
     "CustomAgent": {
       "title": "CustomAgent",
-      "description": "Build-Your-Own AI Coach Persona & Accountability Agent (up to 4 custom slots on the $10/mo · $100/yr Max tier).",
+      "description": "Build-Your-Own AI Coach Persona & Accountability Agent — 4 Custom Coach Slots (8 Total Coaches) on the $10/mo · $100/yr Max tier.",
       "type": "object",
       "properties": {
         "agentId": {
@@ -233,6 +233,12 @@
         "defaultIntensity": {
           "type": "integer",
           "description": "Default accountability intensity level (1 to 5)."
+        },
+        "avatarPreset": {
+          "type": "string",
+          "description": "Selected 3D character avatar preset or custom local portrait marker.",
+          "enum": ["core", "drift", "drill", "builder", "custom"],
+          "maxLength": 16
         },
         "createdAt": {
           "type": "string",

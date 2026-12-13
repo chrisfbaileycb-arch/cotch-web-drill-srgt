@@ -50,7 +50,7 @@ service cloud.firestore {
     }
 
     function isBuiltInPersona(p) {
-      return p is string && p.size() <= 16 && p in ['drill', 'core', 'builder', 'zen'];
+      return p is string && p.size() <= 16 && p in ['drill', 'core', 'builder', 'drift', 'zen'];
     }
 
     function isValidPersonaFormat(p) {
@@ -192,6 +192,7 @@ service cloud.firestore {
           'signaturePhrase',
           'accentColor',
           'defaultIntensity',
+          'avatarPreset',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -224,6 +225,7 @@ service cloud.firestore {
         data.accentColor is string && data.accentColor.size() <= 16 &&
         data.accentColor in ['#EF4444', '#F59E0B', '#10B981', '#06B6D4', '#8B5CF6', '#EC4899'] &&
         data.defaultIntensity is int && data.defaultIntensity >= 1 && data.defaultIntensity <= 5 &&
+        (!('avatarPreset' in data) || (data.avatarPreset is string && data.avatarPreset.size() <= 16 && data.avatarPreset in ['core', 'drift', 'drill', 'builder', 'custom'])) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -533,6 +535,7 @@ service cloud.firestore {
                 'signaturePhrase',
                 'accentColor',
                 'defaultIntensity',
+                'avatarPreset',
                 'updatedAt'
               ])
             )

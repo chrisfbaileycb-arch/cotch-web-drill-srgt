@@ -14,10 +14,10 @@ const STEPS = [
     icon: Bot,
     title: 'Select or Engineer Your Coach',
     description:
-      'Start with our 4 standard AI personalities ($5 Pro) or open the Agent Studio ($10 Max) to build 4 custom persona & accountability coaches tailored to your workouts, goals, or deep work.',
+      'Start with our 4 built-in 3D coaches ($5 Pro) or open Agent Studio ($10 Max) for 4 Custom Coach Slots (8 Total Coaches) tailored to your workouts, goals, or deep work.',
     color: '#F59E0B',
     shadowColor: '#78350f',
-    detail: '8 total coach slots available',
+    detail: '4 Custom Coach Slots (8 Total Coaches)',
   },
   {
     step: '02',

@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useScrollReveal } from '@/hooks/useScrollReveal';
 import { useFirebase } from '@/contexts/FirebaseContext';
-import { MEMBERSHIP_TIERS } from '@/lib/membership';
-import { Check } from 'lucide-react';
+import { CUSTOM_TIER_STANDARD_COPY, MEMBERSHIP_TIERS } from '@/lib/membership';
+import { ArrowRight, Check, ShieldCheck } from 'lucide-react';
 
 const COMPARISON_ROWS = [
   {
@@ -18,22 +19,22 @@ const COMPARISON_ROWS = [
     max: '$100 / yr (Save $20)',
   },
   {
-    capability: 'Standard AI Coach Personas',
+    capability: 'Built-In 3D Coach Personas',
     starter: '1 (Coach Core)',
-    pro: 'All 4 Standard Coaches',
-    max: 'All 4 Standard Coaches',
+    pro: 'All 4 Built-In 3D Coaches',
+    max: 'All 4 Built-In 3D Coaches',
   },
   {
     capability: 'Build Your Own Agent Studio',
     starter: '—',
     pro: '—',
-    max: '4 Custom Persona & Accountability Coaches (8 Total)',
+    max: CUSTOM_TIER_STANDARD_COPY,
   },
   {
-    capability: 'Custom Coach Specialties & Protocols',
+    capability: '3D Avatar Picker & Custom Portrait Upload',
     starter: '—',
-    pro: 'Standard presets only',
-    max: 'Workout, Goal-Setting, Deep Work, Recovery & Custom',
+    pro: '4 Built-In 3D Presets',
+    max: '4 Built-In 3D Presets + Custom Portrait Uploads',
   },
   {
     capability: 'Active Accountability Goals',
@@ -63,8 +64,11 @@ const COMPARISON_ROWS = [
 
 export default function CTASection() {
   const titleRef = useScrollReveal();
-  const { user, account, stripeStatus, openCheckoutModal } = useFirebase();
+  const navigate = useNavigate();
+  const { user, account, stripeStatus, privateOwnerMode, entitlements, openCheckoutModal } = useFirebase();
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('annual');
+
+  const isOwnerBypass = privateOwnerMode || entitlements.bypassBilling;
 
   return (
     <section id="cta" className="py-24 px-6 relative overflow-hidden">
@@ -72,7 +76,7 @@ export default function CTASection() {
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
-          background: 'linear-gradient(135deg, #0c0c14 0%, #161028 50%, #0c0c14 100%)',
+          background: 'linear-gradient(135deg, #0B0B0D 0%, #161028 50%, #0B0B0D 100%)',
         }}
       />
 
@@ -80,7 +84,9 @@ export default function CTASection() {
         {/* Header */}
         <div ref={titleRef} className="fade-in-section text-center mb-12">
           <p className="text-sm font-bold text-amber-400 mb-3" style={{ fontFamily: 'Nunito, sans-serif' }}>
-            3-Tier Accountability Platform · Firebase Synced · {stripeStatus.configured ? 'Stripe Live' : 'Stripe Checkout Ready'}
+            {isOwnerBypass
+              ? `Private Owner Instance · Full Access Unlocked · ${CUSTOM_TIER_STANDARD_COPY}`
+              : `3-Tier Accountability Platform · Firebase Synced · ${stripeStatus.configured ? 'Stripe Live' : 'Stripe Checkout Ready'}`}
           </p>
           <h2
             className="text-4xl sm:text-5xl lg:text-6xl font-black text-white mb-4"
@@ -99,32 +105,47 @@ export default function CTASection() {
             </span>
           </h2>
           <p className="text-base sm:text-lg text-gray-400 max-w-2xl mx-auto mb-8">
-            Start free with Coach Core, step up to $5/mo for all 4 standard coaches, or unlock the $10/mo Build Your Own Agent tier ($100/yr upfront — save $20) to engineer 4 custom AI persona & accountability coaches.
+            Start free with Coach Core, step up to $5/mo for all 4 built-in 3D coaches, or unlock the $10/mo Max tier ($100/yr upfront — save $20) for {CUSTOM_TIER_STANDARD_COPY}.
           </p>
 
-          {/* Interactive Monthly / Annual Segmented Control */}
-          <div className="inline-flex items-center gap-1 p-1.5 rounded-xl bg-[#141420] border border-white/15">
-            <button
-              onClick={() => setBillingCycle('monthly')}
-              className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
-                billingCycle === 'monthly'
-                  ? 'bg-white text-[#0c0c14]'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              Monthly Billing ($5 / $10)
-            </button>
-            <button
-              onClick={() => setBillingCycle('annual')}
-              className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
-                billingCycle === 'annual'
-                  ? 'bg-amber-400 text-[#0c0c14]'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              Annual Upfront · $100/yr (Save $20)
-            </button>
-          </div>
+          {isOwnerBypass ? (
+            <div className="inline-flex flex-wrap items-center justify-center gap-3 px-5 py-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/40 text-emerald-300 text-sm font-bold">
+              <ShieldCheck className="w-5 h-5" />
+              <span>Private Owner Instance Active — Stripe Billing Bypassed · All 8 Coaches & 5 Intensity Levels Unlocked</span>
+              <button
+                type="button"
+                onClick={() => navigate('/app')}
+                className="px-4 py-1.5 rounded-xl bg-amber-400 text-[#0B0B0D] font-black text-xs inline-flex items-center gap-1 hover:brightness-110"
+              >
+                <span>Enter Workspace</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            /* Interactive Monthly / Annual Segmented Control */
+            <div className="inline-flex items-center gap-1 p-1.5 rounded-xl bg-[#141417] border border-white/15">
+              <button
+                onClick={() => setBillingCycle('monthly')}
+                className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
+                  billingCycle === 'monthly'
+                    ? 'bg-white text-[#0B0B0D]'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                Monthly Billing ($5 / $10)
+              </button>
+              <button
+                onClick={() => setBillingCycle('annual')}
+                className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
+                  billingCycle === 'annual'
+                    ? 'bg-amber-400 text-[#0B0B0D]'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                Annual Upfront · $100/yr (Save $20)
+              </button>
+            </div>
+          )}
         </div>
 
         {/* 3-Tier Cards */}
@@ -152,12 +173,12 @@ export default function CTASection() {
                 key={plan.tier}
                 className="relative rounded-3xl p-7 flex flex-col transition-transform duration-200 hover:-translate-y-1"
                 style={{
-                  background: plan.highlight ? '#181322' : '#141420',
+                  background: plan.highlight ? '#181322' : '#141417',
                   border: `2px solid ${plan.highlight ? plan.accentColor : 'rgba(255,255,255,0.12)'}`,
                   boxShadow: plan.highlight ? `6px 6px 0 ${plan.borderColor}` : 'none',
                 }}
               >
-                <div className="text-xs text-gray-400 mb-1">{plan.audience}</div>
+                <div className="text-xs text-amber-300/90 font-semibold mb-1">{plan.audience}</div>
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <h3
                     className="text-2xl font-black text-white"
@@ -213,19 +234,25 @@ export default function CTASection() {
                 </ul>
 
                 <button
-                  onClick={() => openCheckoutModal(plan.tier, billingCycle)}
+                  onClick={() =>
+                    isOwnerBypass ? navigate('/app') : openCheckoutModal(plan.tier, billingCycle)
+                  }
                   className="w-full py-3.5 rounded-xl font-black text-sm transition-all hover:brightness-110 whitespace-nowrap"
                   style={{
                     background: plan.highlight ? plan.accentColor : 'transparent',
-                    color: plan.highlight ? '#0c0c14' : plan.accentColor,
+                    color: plan.highlight ? '#0B0B0D' : plan.accentColor,
                     fontFamily: 'Nunito, sans-serif',
                     border: `2px solid ${plan.accentColor}`,
                   }}
                 >
-                  {isCurrentUserPlan
+                  {isOwnerBypass
+                    ? 'Unlocked in Owner Workspace →'
+                    : isCurrentUserPlan
                     ? 'Current Active Plan ✓'
                     : isStarter
                     ? 'Start Free ($0) →'
+                    : plan.tier === 'max'
+                    ? `Unlock ${CUSTOM_TIER_STANDARD_COPY} →`
                     : billingCycle === 'annual'
                     ? `Choose ${plan.name} ($${plan.annualPriceDollars}/yr · Save $${plan.annualSavingsDollars}) →`
                     : `Choose ${plan.name} ($${plan.monthlyPriceDollars}/mo) →`}
@@ -236,16 +263,18 @@ export default function CTASection() {
         </div>
 
         {/* Concrete Comparison Matrix */}
-        <div className="rounded-2xl bg-[#141420] border border-white/10 overflow-hidden mb-10">
+        <div className="rounded-2xl bg-[#141417] border border-white/10 overflow-hidden mb-10">
           <div className="px-6 py-4 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <h3 className="text-base font-black text-white">3-Tier Feature & Quota Matrix</h3>
             <span className="text-xs text-gray-400">
-              Upgrade, downgrade, or switch to the $100/yr annual plan anytime
+              {isOwnerBypass
+                ? 'Private Owner Instance unlocks every row automatically'
+                : 'Upgrade, downgrade, or switch to the $100/yr annual plan anytime'}
             </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm tabular-nums">
-              <thead className="bg-[#0e0e18] text-gray-400 border-b border-white/10">
+              <thead className="bg-[#0B0B0D] text-gray-400 border-b border-white/10">
                 <tr>
                   <th className="px-6 py-3.5 font-semibold">Capability</th>
                   <th className="px-6 py-3.5 font-semibold text-emerald-400">Starter ($0)</th>
@@ -269,7 +298,9 @@ export default function CTASection() {
 
         {/* Bottom note */}
         <p className="text-center text-gray-500 text-xs">
-          Firebase Authentication & Firestore Real-Time Sync · Cancel anytime · Stripe Checkout connection pre-wired
+          {isOwnerBypass
+            ? 'Private Owner Instance · Firebase Authentication & Firestore Real-Time Sync · All 8 Coaches & Pocket Buzz Active'
+            : 'Firebase Authentication & Firestore Real-Time Sync · Cancel anytime · Stripe Checkout connection pre-wired'}
         </p>
       </div>
     </section>

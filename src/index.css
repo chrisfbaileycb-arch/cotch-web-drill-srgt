@@ -187,3 +187,76 @@
   opacity: 1;
   transform: translateY(0);
 }
+
+/* ── 3D Coach Avatar Presence (Idle Breathing, 3D Hover Tilt, Voice Ring) ── */
+@keyframes coach-idle-breathe {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.022);
+  }
+}
+
+@keyframes coach-voice-ring {
+  0% {
+    transform: scale(0.98);
+    opacity: 0.92;
+  }
+  65% {
+    transform: scale(1.13);
+    opacity: 0.28;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+@keyframes coach-waveform-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.coach-avatar-viewport {
+  perspective: 720px;
+}
+
+.coach-avatar-tilt {
+  transform-style: preserve-3d;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease, border-color 0.32s ease;
+  will-change: transform;
+}
+
+.coach-avatar-viewport:hover .coach-avatar-tilt {
+  transform: rotateX(5deg) rotateY(-6deg) scale(1.035);
+}
+
+.coach-idle-breathe {
+  animation: coach-idle-breathe 4.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.coach-voice-ring {
+  animation: coach-voice-ring 1.35s cubic-bezier(0.2, 0.8, 0.3, 1) infinite;
+}
+
+.coach-waveform-orbit {
+  animation: coach-waveform-orbit 6.5s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coach-idle-breathe,
+  .coach-voice-ring,
+  .coach-waveform-orbit {
+    animation: none;
+  }
+  .coach-avatar-viewport:hover .coach-avatar-tilt {
+    transform: none;
+  }
+}
+

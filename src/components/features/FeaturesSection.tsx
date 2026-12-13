@@ -73,38 +73,39 @@ const TABS = [
   {
     id: 'studio',
     label: 'Agent Studio ($10)',
-    headline: 'Engineer 4 Custom Persona & Accountability Agents',
+    headline: '4 Custom Coach Slots (8 Total Coaches)',
     color: '#EF4444',
     description:
-      'On the $10/mo ($100/yr Save $20) Max tier, build up to 4 additional custom coaches alongside the 4 standard coaches. Configure specialty, tone, strictness rules, and signature phrases.',
+      'On the $10/mo ($100/yr Save $20) Max tier, unlock 4 Custom Coach Slots (8 Total Coaches). Pick from our 4 built-in 3D character presets or upload a custom portrait with matching amber rim lighting.',
     points: [
-      '4 dedicated custom agent slots (custom_slot_1 through custom_slot_4)',
+      '4 Custom Coach Slots (8 Total Coaches) — custom_slot_1 through custom_slot_4',
       '1-click archetypes: Workout Coach, Goal Strategist, Deep Work Lead, Recovery Guard',
-      'Bespoke SVG specialty emblems and custom accent color palettes',
+      '3D Avatar Selector + custom character portrait upload with voice-reactive pulse ring',
       'Assign specific calendar blocks to specific custom agents',
     ],
     mockup: (
-      <div className="rounded-3xl bg-[#141420] border-2 border-red-500/40 p-5 space-y-3.5 shadow-[6px_6px_0_#7f1d1d]">
+      <div className="rounded-3xl bg-[#141417] border-2 border-amber-500/40 p-5 space-y-3.5 shadow-[6px_6px_0_#78350f]">
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
-          <span className="text-xs font-black uppercase tracking-wider text-red-400">
-            Agent Studio · 4 Custom Slots
+          <span className="text-xs font-black uppercase tracking-wider text-amber-400">
+            Agent Studio
           </span>
-          <span className="text-xs font-bold text-emerald-400">8-Coach Total Roster</span>
+          <span className="text-xs font-bold text-emerald-400">4 Custom Coach Slots (8 Total Coaches)</span>
         </div>
         <div className="grid grid-cols-2 gap-3">
           {[
-            { slot: 1, name: 'Iron Rep Coach', spec: 'Workout & Fitness', color: '#EF4444', lvl: 4 },
-            { slot: 2, name: 'North Star Architect', spec: 'Goal Setting & Strategy', color: '#F59E0B', lvl: 3 },
-            { slot: 3, name: 'Zero-Context Switcher', spec: 'Deep Work & Output', color: '#8B5CF6', lvl: 5 },
-            { slot: 4, name: 'Metabolic & Sleep Guard', spec: 'Nutrition & Recovery', color: '#10B981', lvl: 2 },
+            { slot: 1, name: 'Iron Rep Coach', spec: 'Workout & Fitness', preset: 'drill', color: '#EF4444', lvl: 4 },
+            { slot: 2, name: 'North Star Architect', spec: 'Goal Setting & Strategy', preset: 'drift', color: '#F59E0B', lvl: 3 },
+            { slot: 3, name: 'Zero-Context Switcher', spec: 'Deep Work & Output', preset: 'builder', color: '#8B5CF6', lvl: 5 },
+            { slot: 4, name: 'Metabolic & Sleep Guard', spec: 'Nutrition & Recovery', preset: 'core', color: '#10B981', lvl: 2 },
           ].map((a) => (
             <div
               key={a.slot}
-              className="rounded-2xl p-3 bg-[#0c0c14] border flex items-center gap-3"
+              className="rounded-2xl p-3 bg-[#0B0B0D] border flex items-center gap-3"
               style={{ borderColor: `${a.color}55` }}
             >
               <CoachAvatar
                 personaId={`custom_slot_${a.slot}`}
+                avatarPreset={a.preset}
                 specialty={a.spec}
                 accentColor={a.color}
                 size="sm"
@@ -198,10 +199,10 @@ const TABS = [
             <span className="text-gray-400">now</span>
           </div>
           <div className="text-xs font-black text-white">
-            Drill Sergeant · Block Starting Now (09:00 AM)
+            Iron Rule (The Alligator) · Block Starting Now (09:00 AM)
           </div>
           <div className="text-xs text-gray-300">
-            “Core Architecture Sprint” is active. Lock in or tap below to update Firestore.
+            “90-Minute Deep Work Block” is active. Lock in or tap below to update Firestore.
           </div>
           <div className="flex items-center gap-2 pt-1">
             <span className="px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">

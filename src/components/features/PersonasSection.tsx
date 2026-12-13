@@ -4,7 +4,7 @@ import { useScrollReveal } from '@/hooks/useScrollReveal';
 import { useFirebase } from '@/contexts/FirebaseContext';
 import {
   CUSTOM_AGENT_PRESETS,
-  getTierSpec,
+  CUSTOM_TIER_STANDARD_COPY,
   type BuiltInPersonaId,
 } from '@/lib/membership';
 import {
@@ -33,30 +33,10 @@ interface StandardPersonaSpec {
 
 const PERSONAS: StandardPersonaSpec[] = [
   {
-    id: 'drill',
-    name: 'Drill Sergeant',
-    roleTitle: 'Tactical Execution Commander',
-    tagline: 'No excuses. Zero drift. Results only.',
-    color: '#EF4444',
-    borderColor: '#EF4444',
-    shadowColor: '#7f1d1d',
-    intensityLabel: 'LEVEL 5 · MAXIMUM',
-    defaultLevel: 5,
-    quote: 'Eyes up. Clock is running. Your morning block is live — what concrete output are we shipping before noon?',
-    protocolSummary: 'Flags any snoozed block immediately and demands a concrete definition of done on every session.',
-    traits: [
-      'Zero tolerance for unscheduled goals',
-      'Direct time-pressure countdowns',
-      'Immediate snooze intervention',
-    ],
-    speechRate: 1.14,
-    speechPitch: 0.88,
-  },
-  {
     id: 'core',
     name: 'Coach Core',
-    roleTitle: 'Championship Accountability Mentor',
-    tagline: 'Firm, composed, and relentlessly consistent.',
+    roleTitle: 'Athletic Techwear Mentor',
+    tagline: 'Firm, approachable, and relentlessly consistent.',
     color: '#F59E0B',
     borderColor: '#F59E0B',
     shadowColor: '#78350f',
@@ -66,51 +46,71 @@ const PERSONAS: StandardPersonaSpec[] = [
     protocolSummary: 'Balances steady encouragement with clear daily commitments across all six life areas.',
     traits: [
       'Structured morning & evening briefings',
-      'High-conviction mentor feedback',
+      'Amber badge comms & calm leadership',
       'Included free on Starter tier',
     ],
     speechRate: 1.02,
     speechPitch: 1.0,
   },
   {
+    id: 'drift',
+    name: 'Drift Breaker',
+    roleTitle: 'The Donkey · Schedule Enforcer',
+    tagline: 'Stubborn, no-nonsense refusal of excuses.',
+    color: '#FF9900',
+    borderColor: '#F59E0B',
+    shadowColor: '#78350f',
+    intensityLabel: 'LEVEL 4 · LOCKED IN',
+    defaultLevel: 4,
+    quote: 'No excuses. Let us lock it in — your calendar does not negotiate with procrastination or second snoozes.',
+    protocolSummary: 'Plants his heels against schedule drift and keeps you pinned to every committed block until done.',
+    traits: [
+      'Zero negotiation with skipped blocks',
+      'Smartwatch & headset live check-ins',
+      'Stubborn drift-prevention guardrails',
+    ],
+    speechRate: 1.06,
+    speechPitch: 0.94,
+  },
+  {
+    id: 'drill',
+    name: 'Iron Rule',
+    roleTitle: 'The Alligator · Discipline Commander',
+    tagline: 'High-discipline Level 4–5 accountability.',
+    color: '#EF4444',
+    borderColor: '#EF4444',
+    shadowColor: '#7f1d1d',
+    intensityLabel: 'LEVEL 5 · MAXIMUM',
+    defaultLevel: 5,
+    quote: 'Whistle is up. Clock is running. Your morning block is live — what concrete output are we shipping before noon?',
+    protocolSummary: 'Flags any snoozed block immediately and enforces Level 4–5 zero-tolerance execution rules.',
+    traits: [
+      'Zero tolerance for unscheduled goals',
+      'Direct whistle & time-box countdowns',
+      'Immediate snooze intervention',
+    ],
+    speechRate: 1.14,
+    speechPitch: 0.88,
+  },
+  {
     id: 'builder',
     name: 'Builder',
-    roleTitle: 'Systems & Deep-Work Architect',
-    tagline: 'Treat every calendar block like a production commit.',
+    roleTitle: 'The Furry Mentor · Sprint Lead',
+    tagline: 'Creative sprints & deep-work execution.',
     color: '#8B5CF6',
     borderColor: '#8B5CF6',
     shadowColor: '#3b0764',
     intensityLabel: 'LEVEL 4 · FOCUSED',
     defaultLevel: 4,
-    quote: 'Each block on your grid is a commit. Cut the low-leverage scope and ship the core artifact first.',
-    protocolSummary: 'Audits your 7-day calendar for maker-time fragmentation and enforces 90-minute deep work sprints.',
+    quote: 'Every block on your grid is a creative commit. Cut the low-leverage scope and ship the core artifact first.',
+    protocolSummary: 'Audits your 7-day calendar for maker-time fragmentation and drives 90-minute deep-work sprints.',
     traits: [
-      'Systems-first calendar architecture',
+      'Systems-first creative sprint pacing',
       'Aggressive scope-cutting prompts',
       'Output-per-block velocity tracking',
     ],
     speechRate: 1.08,
-    speechPitch: 0.95,
-  },
-  {
-    id: 'zen',
-    name: 'Zen Guide',
-    roleTitle: 'Mindful Clarity & Focus Specialist',
-    tagline: 'Presence and stillness create effortless depth.',
-    color: '#10B981',
-    borderColor: '#10B981',
-    shadowColor: '#064e3b',
-    intensityLabel: 'LEVEL 2 · CALM',
-    defaultLevel: 2,
-    quote: 'Today is open. Clear away the three things that do not matter so you can give your full attention to the one that does.',
-    protocolSummary: 'Protects recovery boundaries, prevents burnout, and guides single-task immersion without frantic rushing.',
-    traits: [
-      'Single-task deep focus pacing',
-      'Evening wind-down boundary checks',
-      'Calm clarity over busywork',
-    ],
-    speechRate: 0.92,
-    speechPitch: 1.04,
+    speechPitch: 0.98,
   },
 ];
 
@@ -119,6 +119,7 @@ function PersonaDossierCard({
   index,
   isCurrentActive,
   isSpeaking,
+  bypassBilling,
   onPreviewVoice,
   onSelect,
 }: {
@@ -126,6 +127,7 @@ function PersonaDossierCard({
   index: number;
   isCurrentActive: boolean;
   isSpeaking: boolean;
+  bypassBilling: boolean;
   onPreviewVoice: (persona: StandardPersonaSpec) => void;
   onSelect: (id: BuiltInPersonaId) => void;
 }) {
@@ -133,10 +135,10 @@ function PersonaDossierCard({
 
   return (
     <article
-      className="relative rounded-3xl p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1.5 fade-in-section group overflow-hidden"
+      className="relative rounded-3xl p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1.5 group overflow-hidden"
       style={{
         background: identity.surfaceGradient,
-        border: `2px solid ${isCurrentActive ? persona.color : `${persona.color}55`}`,
+        border: `2px solid ${isCurrentActive ? '#F59E0B' : `${persona.color}55`}`,
         boxShadow: isCurrentActive
           ? `0 20px 50px -15px ${persona.color}40, 6px 6px 0 ${persona.shadowColor}`
           : `6px 6px 0 ${persona.shadowColor}`,
@@ -147,7 +149,7 @@ function PersonaDossierCard({
       <div
         className="absolute top-0 left-6 right-6 h-px pointer-events-none"
         style={{
-          background: `linear-gradient(90deg, transparent, ${persona.color}, transparent)`,
+          background: `linear-gradient(90deg, transparent, #F59E0B, transparent)`,
         }}
       />
 
@@ -155,13 +157,13 @@ function PersonaDossierCard({
         {/* Telemetry Callsign Row */}
         <div className="flex items-center justify-between gap-2 pb-3.5 mb-4 border-b border-white/10">
           <span
-            className="text-[11px] font-bold tracking-widest uppercase tabular-nums"
+            className="text-[11px] font-bold tracking-widest uppercase tabular-nums truncate"
             style={{ color: persona.color }}
           >
             {identity.callsign}
           </span>
           <span
-            className="text-[11px] font-black px-2 py-0.5 rounded-md border tabular-nums"
+            className="text-[11px] font-black px-2 py-0.5 rounded-md border tabular-nums shrink-0"
             style={{
               background: `${persona.color}18`,
               color: persona.color,
@@ -172,21 +174,23 @@ function PersonaDossierCard({
           </span>
         </div>
 
-        {/* Portrait Crest + Identity Header */}
-        <div className="flex items-start gap-4 mb-4">
+        {/* Muse-Style 3D Character Portrait + Identity Header */}
+        <div className="flex flex-col items-center text-center gap-3 mb-4">
           <CoachAvatar
             personaId={persona.id}
+            avatarPreset={persona.id}
             accentColor={persona.color}
-            size="lg"
+            size="stage"
+            variant="card"
             active={isCurrentActive || isSpeaking}
             speaking={isSpeaking}
           />
-          <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider truncate">
+          <div className="min-w-0 w-full">
+            <div className="text-[11px] font-semibold text-amber-400/90 uppercase tracking-wider truncate">
               {persona.roleTitle}
             </div>
             <h3
-              className="text-2xl font-black text-white leading-tight"
+              className="text-2xl font-black text-white leading-tight mt-0.5"
               style={{ fontFamily: 'Nunito, sans-serif' }}
             >
               {persona.name}
@@ -204,8 +208,8 @@ function PersonaDossierCard({
         <div
           className="rounded-2xl p-3.5 mb-4 border transition-colors"
           style={{
-            background: 'rgba(12, 12, 20, 0.72)',
-            borderColor: isSpeaking ? persona.color : 'rgba(255, 255, 255, 0.1)',
+            background: 'rgba(11, 11, 13, 0.78)',
+            borderColor: isSpeaking ? '#F59E0B' : 'rgba(255, 255, 255, 0.1)',
           }}
         >
           <div className="flex items-center justify-between gap-2 mb-2">
@@ -224,7 +228,7 @@ function PersonaDossierCard({
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-black transition-all hover:brightness-110"
               style={{
                 background: isSpeaking ? persona.color : `${persona.color}22`,
-                color: isSpeaking ? '#0c0c14' : persona.color,
+                color: isSpeaking ? '#0B0B0D' : persona.color,
                 border: `1px solid ${persona.color}55`,
               }}
             >
@@ -282,7 +286,7 @@ function PersonaDossierCard({
         className="w-full py-3 rounded-xl font-black text-sm transition-all hover:brightness-110 flex items-center justify-center gap-1.5"
         style={{
           background: persona.color,
-          color: '#0c0c14',
+          color: '#0B0B0D',
           fontFamily: 'Nunito, sans-serif',
           border: `2px solid ${persona.borderColor}`,
           boxShadow: `3px 3px 0 ${persona.shadowColor}`,
@@ -291,6 +295,8 @@ function PersonaDossierCard({
         <span>
           {isCurrentActive
             ? `Active Coach: ${persona.name} ✓`
+            : bypassBilling
+            ? `Deploy ${persona.name}`
             : persona.id === 'core'
             ? `Deploy ${persona.name} (Free)`
             : `Deploy ${persona.name} ($5 Pro)`}
@@ -304,7 +310,14 @@ function PersonaDossierCard({
 export default function PersonasSection() {
   const titleRef = useScrollReveal();
   const navigate = useNavigate();
-  const { user, profile, account, updateCoachSettings, openCheckoutModal } = useFirebase();
+  const {
+    user,
+    profile,
+    privateOwnerMode,
+    entitlements,
+    updateCoachSettings,
+    openCheckoutModal,
+  } = useFirebase();
   const [speakingId, setSpeakingId] = useState<string | null>(null);
 
   const activePersonaId = profile?.selectedPersona ?? 'core';
@@ -338,6 +351,13 @@ export default function PersonasSection() {
   };
 
   const handlePickPersona = async (personaId: BuiltInPersonaId) => {
+    if (privateOwnerMode || entitlements.bypassBilling) {
+      if (user) {
+        await updateCoachSettings({ selectedPersona: personaId });
+      }
+      navigate('/app');
+      return;
+    }
     if (!user) {
       if (personaId === 'core') {
         navigate('/app');
@@ -346,8 +366,7 @@ export default function PersonasSection() {
       }
       return;
     }
-    const spec = getTierSpec(account?.tier ?? 'starter');
-    if (!spec.allowedPersonas.includes(personaId)) {
+    if (!entitlements.allowedPersonas.includes(personaId)) {
       openCheckoutModal('pro', 'annual');
       return;
     }
@@ -367,33 +386,33 @@ export default function PersonasSection() {
             className="text-xs font-black uppercase tracking-[0.2em] text-amber-400 mb-3"
             style={{ fontFamily: 'Nunito, sans-serif' }}
           >
-            Individual Coach Dossiers · Distinct Voice, Visual Crest & Haptic Cadence
+            Interactive 3D Coach Roster · Distinct Voice, Amber Rim Presence & Haptic Cadence
           </p>
           <h2
             className="text-4xl sm:text-5xl lg:text-6xl font-black text-white mb-4"
             style={{ fontFamily: 'Nunito, sans-serif', textWrap: 'balance' }}
           >
-            4 Standard Coaches.{' '}
+            4 Built-In 3D Coaches.{' '}
             <span
               style={{
-                background: 'linear-gradient(90deg, #EF4444, #F59E0B, #8B5CF6, #10B981)',
+                background: 'linear-gradient(90deg, #F59E0B, #FF9900, #EF4444, #8B5CF6)',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 backgroundClip: 'text',
               }}
             >
-              4 Custom-Built Agents.
+              {CUSTOM_TIER_STANDARD_COPY}.
             </span>
           </h2>
           <p
             className="text-base sm:text-lg text-gray-400 max-w-2xl mx-auto"
             style={{ fontFamily: 'Space Grotesk, sans-serif' }}
           >
-            Every coach has an engineered visual emblem, vocal cadence, strictness protocol, and pocket vibration pattern. Preview their voice below or engineer your own custom roster.
+            Every built-in coach features an interactive 3D-shaded presence with warm amber rim lighting, live voice-waveform response, and calibrated pocket vibration patterns.
           </p>
         </div>
 
-        {/* 4 Standard Coach Dossier Cards */}
+        {/* 4 Built-In 3D Coach Dossier Cards */}
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {PERSONAS.map((persona, i) => (
             <PersonaDossierCard
@@ -402,18 +421,19 @@ export default function PersonasSection() {
               index={i}
               isCurrentActive={Boolean(user && activePersonaId === persona.id)}
               isSpeaking={speakingId === persona.id}
+              bypassBilling={privateOwnerMode || entitlements.bypassBilling}
               onPreviewVoice={handlePreviewVoice}
               onSelect={(id) => void handlePickPersona(id)}
             />
           ))}
         </div>
 
-        {/* Max Tier ($10/mo · $100/yr Save $20): Build Your Own Agent Studio Interactive Showcase */}
+        {/* Max Tier ($10/mo · $100/yr Save $20): Agent Studio Showcase */}
         <div
           className="mt-14 rounded-3xl p-6 sm:p-8 lg:p-10 relative overflow-hidden"
           style={{
             background:
-              'radial-gradient(120% 120% at 90% 0%, rgba(239, 68, 68, 0.16) 0%, rgba(245, 158, 11, 0.10) 45%, rgba(16, 16, 26, 0.98) 100%)',
+              'radial-gradient(120% 120% at 90% 0%, rgba(239, 68, 68, 0.16) 0%, rgba(245, 158, 11, 0.10) 45%, rgba(20, 20, 23, 0.98) 100%)',
             border: '2px solid rgba(245, 158, 11, 0.45)',
             boxShadow: '8px 8px 0 #78350f',
           }}
@@ -422,16 +442,20 @@ export default function PersonasSection() {
             <div className="max-w-2xl">
               <div className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-widest text-amber-400 mb-2">
                 <Wrench className="w-3.5 h-3.5" />
-                <span>Upper-Tier Agent Studio · $10/mo or $100/yr Upfront (Save $20)</span>
+                <span>
+                  {privateOwnerMode
+                    ? `Private Owner Instance · ${CUSTOM_TIER_STANDARD_COPY}`
+                    : `Agent Studio · $10/mo or $100/yr Upfront (Save $20)`}
+                </span>
               </div>
               <h3
                 className="text-2xl sm:text-4xl font-black text-white mb-2"
                 style={{ fontFamily: 'Nunito, sans-serif', textWrap: 'balance' }}
               >
-                Build 4 Additional Custom Persona & Accountability Coaches
+                {CUSTOM_TIER_STANDARD_COPY}
               </h3>
               <p className="text-sm sm:text-base text-gray-300 leading-relaxed">
-                While the $5/mo Pro plan unlocks the 4 standard coaches above, the $10/mo Max plan unlocks 4 dedicated custom agent slots (8 total coaches). Start from one of the 4 specialist blueprints below or design your own specialty, strictness directive, and check-in phrase.
+                Alongside the 4 built-in 3D coaches above, Agent Studio gives you {CUSTOM_TIER_STANDARD_COPY}. Pick any 3D character preset or upload your own custom character portrait with matching amber rim lighting and live voice-reactive pulse ring.
               </p>
             </div>
 
@@ -439,22 +463,24 @@ export default function PersonasSection() {
               <button
                 type="button"
                 onClick={() => navigate('/app?tab=studio')}
-                className="px-6 py-3.5 rounded-xl font-black text-sm text-[#0c0c14] bg-amber-400 hover:bg-amber-300 transition-all flex items-center gap-2 whitespace-nowrap"
+                className="px-6 py-3.5 rounded-xl font-black text-sm text-[#0B0B0D] bg-amber-400 hover:bg-amber-300 transition-all flex items-center gap-2 whitespace-nowrap"
                 style={{
                   fontFamily: 'Nunito, sans-serif',
                   boxShadow: '4px 4px 0 #78350f',
                 }}
               >
-                <span>Open Agent Studio (4 Custom Slots)</span>
+                <span>Open Agent Studio · {CUSTOM_TIER_STANDARD_COPY}</span>
                 <ArrowUpRight className="w-4 h-4" />
               </button>
-              <button
-                type="button"
-                onClick={() => openCheckoutModal('max', 'annual')}
-                className="px-5 py-3.5 rounded-xl font-bold text-xs text-white bg-white/10 hover:bg-white/15 border border-white/15 transition-colors whitespace-nowrap"
-              >
-                Unlock Max · $100/yr (Save $20)
-              </button>
+              {!privateOwnerMode && !entitlements.bypassBilling && (
+                <button
+                  type="button"
+                  onClick={() => openCheckoutModal('max', 'annual')}
+                  className="px-5 py-3.5 rounded-xl font-bold text-xs text-white bg-white/10 hover:bg-white/15 border border-white/15 transition-colors whitespace-nowrap"
+                >
+                  Unlock {CUSTOM_TIER_STANDARD_COPY}
+                </button>
+              )}
             </div>
           </div>
 
@@ -492,9 +518,11 @@ export default function PersonasSection() {
                     <div className="flex items-center gap-3.5 mb-3">
                       <CoachAvatar
                         personaId={`custom_slot_${slotNum}`}
+                        avatarPreset={preset.avatarPreset}
                         specialty={preset.specialty}
                         accentColor={preset.accentColor}
                         size="md"
+                        variant="circle"
                         active={isPresetSpeaking}
                         speaking={isPresetSpeaking}
                       />
@@ -512,7 +540,7 @@ export default function PersonasSection() {
                       {preset.accountabilityProtocol}
                     </p>
 
-                    <div className="rounded-xl bg-[#0c0c14]/80 border border-white/10 p-2.5 mb-4">
+                    <div className="rounded-xl bg-[#0B0B0D]/80 border border-white/10 p-2.5 mb-4">
                       <div className="flex items-center justify-between gap-2 mb-1.5">
                         <CoachWaveformMeter
                           color={preset.accentColor}

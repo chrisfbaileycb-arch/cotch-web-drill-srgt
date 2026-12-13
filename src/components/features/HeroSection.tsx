@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useFirebase } from '@/contexts/FirebaseContext';
+import { CUSTOM_TIER_STANDARD_COPY } from '@/lib/membership';
 import {
   CoachAvatar,
   CoachWaveformMeter,
@@ -11,6 +13,7 @@ import {
   Calendar,
   Check,
   Mic,
+  ShieldCheck,
   Smartphone,
   Volume2,
   VolumeX,
@@ -19,7 +22,9 @@ import {
 
 interface HeroCoachPreview {
   id: string;
+  avatarPreset: 'core' | 'drift' | 'drill' | 'builder';
   name: string;
+  shortLabel: string;
   role: string;
   tierBadge: string;
   color: string;
@@ -35,70 +40,80 @@ interface HeroCoachPreview {
 
 const HERO_COACH_PREVIEWS: HeroCoachPreview[] = [
   {
+    id: 'drift',
+    avatarPreset: 'drift',
+    name: 'Drift Breaker',
+    shortLabel: 'Drift',
+    role: 'The Donkey · Zero-Excuse Schedule Enforcer',
+    tierBadge: '$5 Pro · Built-In 3D',
+    color: '#F59E0B',
+    shadowColor: '#78350f',
+    intensity: 4,
+    briefing:
+      'No excuses. Let us lock it in. Your 90-Minute Deep Work Block is armed on today’s schedule — clear every distraction before the pocket buzz hits.',
+    activeBlockTitle: '90-Minute Deep Work Block',
+    activeBlockTime: '09:00 AM · Armed',
+    driftWarning: 'Zero excuses · Pocket Buzz loop armed',
+    speechRate: 1.06,
+  },
+  {
     id: 'core',
+    avatarPreset: 'core',
     name: 'Coach Core',
-    role: 'Championship Accountability Mentor',
-    tierBadge: '$0 Starter · Standard',
+    shortLabel: 'Core',
+    role: 'Athletic Techwear Mentor & Daily Anchor',
+    tierBadge: '$0 Starter · Built-In 3D',
     color: '#F59E0B',
     shadowColor: '#78350f',
     intensity: 3,
     briefing:
-      'Good morning. Your 9:00 AM Deep Work block is locked in, and 4 of 6 daily targets are on pace. Let us assign a slot for Q4 Architecture before noon.',
-    activeBlockTitle: 'Deep Work: Core Product Sprint',
-    activeBlockTime: '09:00 AM · 90m Block',
-    driftWarning: '1 active goal needs a calendar slot today',
+      'Good morning. Your Morning Mobility & Workout is checked in and your execution blocks are lined up. Let us stay composed and own the clock.',
+    activeBlockTitle: 'Morning Mobility & Workout',
+    activeBlockTime: '07:00 AM · 45m Block',
+    driftWarning: 'Balanced daily rhythm · Comms online',
     speechRate: 1.02,
   },
   {
     id: 'drill',
-    name: 'Drill Sergeant',
-    role: 'Tactical Execution Commander',
-    tierBadge: '$5 Pro · Standard',
+    avatarPreset: 'drill',
+    name: 'Iron Rule',
+    shortLabel: 'Iron Rule',
+    role: 'The Alligator · Level 4–5 Discipline Commander',
+    tierBadge: '$5 Pro · Built-In 3D',
     color: '#EF4444',
     shadowColor: '#7f1d1d',
     intensity: 5,
     briefing:
-      'Eyes up. Clock is running. Zero snoozes permitted on your 9:00 AM block. Ship the deliverable or clear the distraction now.',
+      'Whistle is up. Clock is running. Zero snoozes permitted on today’s anchor sprint. Ship the deliverable or clear the distraction right now.',
     activeBlockTitle: 'Zero-Drift Execution Sprint',
-    activeBlockTime: '09:00 AM · Locked',
+    activeBlockTime: '10:00 AM · Locked',
     driftWarning: 'Snooze guardrail armed · Level 5 Pocket Alarm',
     speechRate: 1.14,
   },
   {
     id: 'builder',
+    avatarPreset: 'builder',
     name: 'Builder',
-    role: 'Systems & Deep-Work Architect',
-    tierBadge: '$5 Pro · Standard',
+    shortLabel: 'Builder',
+    role: 'The Furry Mentor · Creative Sprints & Deep Work',
+    tierBadge: '$5 Pro · Built-In 3D',
     color: '#8B5CF6',
     shadowColor: '#3b0764',
     intensity: 4,
     briefing:
-      'Every calendar block is a production commit. Cut 30% of the non-essential scope on today’s sprint and merge the core milestone.',
-    activeBlockTitle: 'Systems Architecture & Ship Block',
-    activeBlockTime: '10:30 AM · 90m Maker Block',
+      'Every calendar block is a creative commit. Cut the low-leverage noise on today’s sprint and ship a finished artifact before noon.',
+    activeBlockTitle: 'Creative Sprint & Ship Block',
+    activeBlockTime: '11:00 AM · 90m Maker Block',
     driftWarning: 'Maker-time protected · 0 context switches',
     speechRate: 1.08,
   },
   {
-    id: 'zen',
-    name: 'Zen Guide',
-    role: 'Mindful Clarity & Focus Specialist',
-    tierBadge: '$5 Pro · Standard',
-    color: '#10B981',
-    shadowColor: '#064e3b',
-    intensity: 2,
-    briefing:
-      'Breathe in. Release the noise of ten competing tabs and give your undivided presence to one meaningful block this morning.',
-    activeBlockTitle: 'Single-Task Deep Focus Session',
-    activeBlockTime: '11:00 AM · 60m Flow',
-    driftWarning: 'Evening recovery cutoff protected at 8:00 PM',
-    speechRate: 0.92,
-  },
-  {
     id: 'custom_slot_1',
+    avatarPreset: 'drill',
     name: 'Iron Rep Coach',
-    role: 'Custom Agent Slot #1 · Workout & Fitness',
-    tierBadge: '$10 Max · Custom Built',
+    shortLabel: 'Custom #1',
+    role: 'Agent Studio Slot #1 · Workout & Fitness',
+    tierBadge: '$10 Max · Custom Slot',
     color: '#06B6D4',
     shadowColor: '#164e63',
     intensity: 4,
@@ -114,7 +129,8 @@ const HERO_COACH_PREVIEWS: HeroCoachPreview[] = [
 
 export default function HeroSection() {
   const navigate = useNavigate();
-  const [selectedCoachId, setSelectedCoachId] = useState<string>('core');
+  const { privateOwnerMode } = useFirebase();
+  const [selectedCoachId, setSelectedCoachId] = useState<string>('drift');
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [pocketBuzzed, setPocketBuzzed] = useState(false);
 
@@ -156,7 +172,7 @@ export default function HeroSection() {
         // Ignore if unsupported
       }
     }
-    window.setTimeout(() => setPocketBuzzed(false), 1400);
+    window.setTimeout(() => setPocketBuzzed(false), 1600);
   };
 
   return (
@@ -165,7 +181,7 @@ export default function HeroSection() {
       <div
         className="absolute inset-0 transition-all duration-500 pointer-events-none"
         style={{
-          background: `radial-gradient(65% 55% at 72% 45%, ${activeCoach.color}1c 0%, rgba(18, 14, 28, 0.85) 48%, #0c0c14 100%)`,
+          background: `radial-gradient(65% 55% at 72% 45%, ${activeCoach.color}1e 0%, rgba(18, 14, 28, 0.88) 48%, #0B0B0D 100%)`,
         }}
       />
 
@@ -179,14 +195,20 @@ export default function HeroSection() {
       />
 
       <div className="relative z-10 max-w-7xl mx-auto px-6 grid lg:grid-cols-12 gap-12 items-center">
-        {/* Left Column — Editorial Value Proposition (7 cols) */}
+        {/* Left Column — Editorial Value Proposition */}
         <div className="lg:col-span-6 space-y-6">
-          <div className="inline-flex items-center gap-2.5 text-xs font-black uppercase tracking-[0.18em] text-amber-400">
+          <div className="inline-flex flex-wrap items-center gap-2.5 text-xs font-black uppercase tracking-[0.16em] text-amber-400">
             <span
               className="w-2 h-2 rounded-full animate-pulse"
               style={{ backgroundColor: activeCoach.color }}
             />
-            <span>4 Standard Coaches · 4 Custom-Built Agents · Pocket Push Loop</span>
+            <span>3D Coach Roster · {CUSTOM_TIER_STANDARD_COPY} · Pocket Buzz Loop</span>
+            {privateOwnerMode && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 tracking-normal normal-case font-bold">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Private Owner Instance
+              </span>
+            )}
           </div>
 
           <h1
@@ -197,7 +219,7 @@ export default function HeroSection() {
             <span
               className="block mt-1"
               style={{
-                background: `linear-gradient(90deg, ${activeCoach.color}, #F59E0B, #EF4444, #10B981)`,
+                background: `linear-gradient(90deg, #F59E0B, #FF9900, #EF4444, #8B5CF6)`,
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 backgroundClip: 'text',
@@ -211,17 +233,17 @@ export default function HeroSection() {
             className="text-base sm:text-lg text-gray-300 max-w-xl leading-relaxed"
             style={{ fontFamily: 'Space Grotesk, sans-serif' }}
           >
-            HeyCoach pairs an AI accountability coach who owns your 7-day calendar with hands-free voice briefings and intensity-calibrated pocket notifications. Start free with Coach Core, unlock all 4 standard personas at $5/mo, or build 4 custom persona & accountability agents at $10/mo ($100/yr saves $20).
+            HeyCoach pairs an expressive 3D AI accountability coach who owns your 7-day calendar with hands-free voice briefings and intensity-calibrated pocket notifications. Start free with Coach Core, unlock all 4 built-in 3D coaches at $5/mo, or unlock {CUSTOM_TIER_STANDARD_COPY} at $10/mo ($100/yr saves $20).
           </p>
 
           {/* Primary & Secondary CTAs */}
           <div className="flex flex-wrap items-center gap-4 pt-2">
             <button
               onClick={() => navigate('/app')}
-              className="chunky-btn bg-amber-400 text-[#0c0c14] px-7 py-4 rounded-2xl text-base sm:text-lg font-black flex items-center gap-2.5 whitespace-nowrap"
+              className="chunky-btn bg-amber-400 text-[#0B0B0D] px-7 py-4 rounded-2xl text-base sm:text-lg font-black flex items-center gap-2.5 whitespace-nowrap"
               style={{ borderColor: '#92400e', boxShadow: '5px 5px 0 #92400e' }}
             >
-              <span>Launch Coaching Workspace</span>
+              <span>{privateOwnerMode ? 'Open Owner Workspace' : 'Launch Coaching Workspace'}</span>
               <ArrowRight className="w-5 h-5" />
             </button>
 
@@ -231,39 +253,43 @@ export default function HeroSection() {
               style={{ fontFamily: 'Nunito, sans-serif' }}
             >
               <Wrench className="w-4 h-4 text-amber-400" />
-              <span>Build Your Own Agent</span>
+              <span>Agent Studio</span>
             </button>
           </div>
 
-          {/* Architectural Capability Strip (Replaces generic emoji pills) */}
+          {/* Architectural Capability Strip */}
           <div className="pt-4 border-t border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
             <div>
-              <div className="text-gray-500 font-semibold uppercase tracking-wider">Standard Roster</div>
-              <div className="text-white font-black text-sm mt-0.5">4 Core Personas ($5)</div>
+              <div className="text-gray-500 font-semibold uppercase tracking-wider">Built-In 3D</div>
+              <div className="text-white font-black text-sm mt-0.5">4 Core Personas</div>
             </div>
             <div>
               <div className="text-gray-500 font-semibold uppercase tracking-wider">Agent Studio</div>
-              <div className="text-amber-400 font-black text-sm mt-0.5">+4 Custom Slots ($10)</div>
+              <div className="text-amber-400 font-black text-sm mt-0.5 whitespace-nowrap">4 Custom · 8 Total</div>
             </div>
             <div>
               <div className="text-gray-500 font-semibold uppercase tracking-wider">Pocket Loop</div>
               <div className="text-white font-black text-sm mt-0.5">Web Push + Haptics</div>
             </div>
             <div>
-              <div className="text-gray-500 font-semibold uppercase tracking-wider">Annual Discount</div>
-              <div className="text-emerald-400 font-black text-sm mt-0.5">$100/yr (Save $20)</div>
+              <div className="text-gray-500 font-semibold uppercase tracking-wider">
+                {privateOwnerMode ? 'Access Mode' : 'Annual Discount'}
+              </div>
+              <div className="text-emerald-400 font-black text-sm mt-0.5">
+                {privateOwnerMode ? 'Owner Unlocked' : '$100/yr (Save $20)'}
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Right Column — Interactive Live Coach Command Console (6 cols) */}
+        {/* Right Column — Interactive Live 3D Coach Command Console */}
         <div className="lg:col-span-6">
           <div
-            className="relative rounded-3xl p-6 sm:p-7 transition-all duration-300"
+            className="relative rounded-3xl p-6 sm:p-7 transition-all duration-300 backdrop-blur-md"
             style={{
               background: identity.surfaceGradient,
-              border: `2px solid ${activeCoach.color}`,
-              boxShadow: `0 25px 70px -15px ${activeCoach.color}35, 8px 8px 0 ${activeCoach.shadowColor}`,
+              border: `2px solid ${activeCoach.color === '#F59E0B' ? '#F59E0B' : activeCoach.color}`,
+              boxShadow: `0 25px 70px -15px rgba(245, 158, 11, 0.28), 8px 8px 0 ${activeCoach.shadowColor}`,
             }}
           >
             {/* Console Header Bar */}
@@ -271,10 +297,10 @@ export default function HeroSection() {
               <div className="flex items-center gap-2">
                 <span
                   className="w-2.5 h-2.5 rounded-full animate-pulse"
-                  style={{ backgroundColor: activeCoach.color }}
+                  style={{ backgroundColor: '#F59E0B' }}
                 />
                 <span className="text-xs font-black tracking-wider uppercase text-white">
-                  Interactive Coach Console
+                  3D Coach Roster Console
                 </span>
                 <span className="text-xs text-gray-500">·</span>
                 <span
@@ -292,14 +318,14 @@ export default function HeroSection() {
                   borderColor: `${activeCoach.color}45`,
                 }}
               >
-                {activeCoach.tierBadge}
+                {privateOwnerMode ? 'Owner Unlocked' : activeCoach.tierBadge}
               </span>
             </div>
 
             {/* Coach Switcher Tabs inside Hero Console */}
             <div className="mb-5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">
-                Select a Coach to Inspect Voice, Aesthetic & Protocol:
+                Switch 3D Coach to Preview Presence, Voice & Protocol:
               </div>
               <div className="grid grid-cols-5 gap-1.5">
                 {HERO_COACH_PREVIEWS.map((c) => {
@@ -315,22 +341,24 @@ export default function HeroSection() {
                         }
                         setSelectedCoachId(c.id);
                       }}
-                      className={`p-2 rounded-xl border text-left transition-all flex flex-col items-center sm:items-start gap-1.5 ${
-                        selected ? 'bg-white/10' : 'bg-[#0c0c14]/60 hover:bg-white/5'
+                      className={`p-2 rounded-xl border text-left transition-all flex flex-col items-center gap-1.5 ${
+                        selected ? 'bg-amber-500/15' : 'bg-[#0B0B0D]/70 hover:bg-white/5'
                       }`}
                       style={{
-                        borderColor: selected ? c.color : 'rgba(255,255,255,0.1)',
+                        borderColor: selected ? '#F59E0B' : 'rgba(255,255,255,0.1)',
                       }}
                     >
                       <CoachAvatar
                         personaId={c.id}
+                        avatarPreset={c.avatarPreset}
                         specialty={c.specialty}
                         accentColor={c.color}
                         size="sm"
+                        variant="circle"
                         active={selected}
                       />
-                      <div className="w-full truncate text-[11px] font-black text-white text-center sm:text-left">
-                        {c.name.split(' ')[0]}
+                      <div className="w-full truncate text-[11px] font-black text-white text-center">
+                        {c.shortLabel}
                       </div>
                     </button>
                   );
@@ -338,31 +366,34 @@ export default function HeroSection() {
               </div>
             </div>
 
-            {/* Active Coach Portrait Dossier Row */}
-            <div className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-[#0c0c14]/75 border border-white/10 mb-4">
+            {/* Active 3D Coach Muse-Style Portrait Stage */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-[#141417]/90 border border-amber-500/30 mb-4">
               <div className="flex items-center gap-4 min-w-0">
                 <CoachAvatar
                   personaId={activeCoach.id}
+                  avatarPreset={activeCoach.avatarPreset}
                   specialty={activeCoach.specialty}
                   accentColor={activeCoach.color}
-                  size="xl"
+                  size="stage"
+                  variant="card"
                   active
-                  speaking={isSpeaking}
+                  speaking={isSpeaking || pocketBuzzed}
                 />
                 <div className="min-w-0">
-                  <div className="text-xs font-bold uppercase tracking-wider" style={{ color: activeCoach.color }}>
+                  <div className="text-xs font-bold uppercase tracking-wider text-amber-400">
                     {activeCoach.role}
                   </div>
                   <h2
-                    className="text-2xl sm:text-3xl font-black text-white truncate"
+                    className="text-2xl sm:text-3xl font-black text-white truncate mt-0.5"
                     style={{ fontFamily: 'Nunito, sans-serif' }}
                   >
                     {activeCoach.name}
                   </h2>
-                  <div className="flex items-center gap-3 mt-1 text-xs text-gray-400 tabular-nums">
-                    <span>Level {activeCoach.intensity} Intensity</span>
-                    <span>·</span>
-                    <span>{identity.cadenceLabel.split('·')[0]}</span>
+                  <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-gray-300 tabular-nums">
+                    <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold border border-amber-500/30">
+                      Level {activeCoach.intensity} Intensity
+                    </span>
+                    <span className="text-gray-400">{identity.cadenceLabel.split('·')[0]}</span>
                   </div>
                 </div>
               </div>
@@ -370,10 +401,10 @@ export default function HeroSection() {
               <button
                 type="button"
                 onClick={handleToggleSpeech}
-                className="px-3.5 py-2.5 rounded-xl font-black text-xs transition-all hover:brightness-110 flex items-center gap-1.5 shrink-0"
+                className="px-3.5 py-2.5 rounded-xl font-black text-xs transition-all hover:brightness-110 flex items-center justify-center gap-1.5 shrink-0"
                 style={{
-                  background: isSpeaking ? '#ffffff' : activeCoach.color,
-                  color: '#0c0c14',
+                  background: isSpeaking ? '#ffffff' : '#F59E0B',
+                  color: '#0B0B0D',
                 }}
               >
                 {isSpeaking ? (
@@ -394,22 +425,19 @@ export default function HeroSection() {
             <div
               className="rounded-2xl p-4 mb-4 border-l-4"
               style={{
-                background: 'rgba(12, 12, 20, 0.85)',
-                borderLeftColor: activeCoach.color,
+                background: 'rgba(11, 11, 13, 0.88)',
+                borderLeftColor: '#F59E0B',
                 borderTop: '1px solid rgba(255,255,255,0.08)',
                 borderRight: '1px solid rgba(255,255,255,0.08)',
                 borderBottom: '1px solid rgba(255,255,255,0.08)',
               }}
             >
               <div className="flex items-center justify-between gap-2 mb-2">
-                <span
-                  className="text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5"
-                  style={{ color: activeCoach.color }}
-                >
+                <span className="text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 text-amber-400">
                   <Mic className="w-3.5 h-3.5" />
-                  <span>Live Morning Dispatch</span>
+                  <span>Live Audio Briefing</span>
                 </span>
-                <CoachWaveformMeter color={activeCoach.color} active={isSpeaking} bars={14} />
+                <CoachWaveformMeter color="#F59E0B" active={isSpeaking || pocketBuzzed} bars={14} />
               </div>
               <p className="text-sm text-gray-100 leading-relaxed font-medium">
                 “{activeCoach.briefing}”
@@ -418,23 +446,17 @@ export default function HeroSection() {
 
             {/* Linked Calendar Block + Pocket Buzz Action Bar */}
             <div className="grid sm:grid-cols-2 gap-3">
-              <div className="rounded-xl bg-[#0c0c14]/80 border border-white/10 p-3.5 flex items-center justify-between gap-3">
+              <div className="rounded-xl bg-[#0B0B0D]/85 border border-white/10 p-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-[11px] text-gray-400 font-semibold">
-                    <Calendar className="w-3.5 h-3.5" style={{ color: activeCoach.color }} />
+                    <Calendar className="w-3.5 h-3.5 text-amber-400" />
                     <span>{activeCoach.activeBlockTime}</span>
                   </div>
                   <div className="text-xs font-black text-white truncate mt-0.5">
                     {activeCoach.activeBlockTitle}
                   </div>
                 </div>
-                <span
-                  className="px-2 py-1 rounded-md text-[11px] font-black shrink-0 flex items-center gap-1"
-                  style={{
-                    background: `${activeCoach.color}20`,
-                    color: activeCoach.color,
-                  }}
-                >
+                <span className="px-2 py-1 rounded-md text-[11px] font-black shrink-0 flex items-center gap-1 bg-amber-500/20 text-amber-300">
                   <Check className="w-3 h-3" />
                   <span>Locked</span>
                 </span>
@@ -444,15 +466,15 @@ export default function HeroSection() {
                 type="button"
                 onClick={handleSimulatePocketBuzz}
                 className={`rounded-xl border p-3.5 text-left transition-all flex items-center justify-between gap-3 ${
-                  pocketBuzzed ? 'scale-[1.02]' : 'hover:border-white/30'
+                  pocketBuzzed ? 'scale-[1.02]' : 'hover:border-amber-400/50'
                 }`}
                 style={{
-                  background: pocketBuzzed ? `${activeCoach.color}25` : 'rgba(12, 12, 20, 0.8)',
-                  borderColor: pocketBuzzed ? activeCoach.color : 'rgba(255,255,255,0.1)',
+                  background: pocketBuzzed ? 'rgba(245, 158, 11, 0.22)' : 'rgba(11, 11, 13, 0.85)',
+                  borderColor: pocketBuzzed ? '#F59E0B' : 'rgba(255,255,255,0.1)',
                 }}
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold" style={{ color: activeCoach.color }}>
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-400">
                     <Smartphone className="w-3.5 h-3.5" />
                     <span>{pocketBuzzed ? 'Pocket Buzzing Now!' : 'Test Pocket Buzz Loop'}</span>
                   </div>
@@ -461,8 +483,7 @@ export default function HeroSection() {
                   </div>
                 </div>
                 <BellRing
-                  className={`w-4 h-4 shrink-0 ${pocketBuzzed ? 'animate-bounce' : ''}`}
-                  style={{ color: activeCoach.color }}
+                  className={`w-4 h-4 shrink-0 text-amber-400 ${pocketBuzzed ? 'animate-bounce' : ''}`}
                 />
               </button>
             </div>

@@ -13,7 +13,7 @@ export function useScrollReveal() {
           el.classList.add('visible');
         }
       },
-      { threshold: 0.12 }
+      { threshold: 0.01, rootMargin: '80px 0px' }
     );
 
     observer.observe(el);
